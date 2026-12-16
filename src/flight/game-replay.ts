@@ -1,6 +1,8 @@
+import { TernEffects } from "../aircraft/tern/effects";
 import * as T from "three";
 import type { AircraftModel } from "../aircraft/aircraft";
 import { initialJetInput } from "../aircraft/jet-effects";
+import { sampleDeckMotion, sampleWire } from "../replay/replay-data";
 import { applyJetReplay } from "../replay/replay-jet";
 import { applyReplaySurfaces } from "../replay/replay-surfaces";
 import type { makeWorld } from "../world/world";
@@ -27,6 +29,8 @@ export function captureReplayFrame(c: ReplayCapture): ReplayFrame {
   const { physics: p, aircraft } = c;
   return {
     p: p.position.clone(),
+    ...(p.recovery.wire ? { wire: p.recovery.cable() } : {}),
+    ...(p.deckMotion ? { deckMotion: { ...p.deckMotion } } : {}),
     q: p.quaternion.clone(),
     t: p.flightTime,
     simulationTick: p.simulationTick,
@@ -36,6 +40,7 @@ export function captureReplayFrame(c: ReplayCapture): ReplayFrame {
     flapPosition: p.flapPosition,
     automaticConfiguration: p.automaticConfiguration,
     worldTime: c.worldTime,
+    ternCues: aircraft.effects instanceof TernEffects ? aircraft.effects.snapshot() : undefined,
     jet: aircraft.effects ? { ...aircraft.effects.motion } : undefined,
     throttle: p.throttle,
     speed: p.airspeed,
@@ -60,6 +65,7 @@ export type ReplayVisuals = { aircraft: AircraftModel; rings: MissionRings; debr
 /** Restore the discrete visual state (gear, wings, rings, debris) recorded in a frame. */
 export function applyReplayVisuals({ aircraft: a, rings, debris }: ReplayVisuals, frame: ReplayFrame) {
   if (a.effects) {
+    if (a.effects instanceof TernEffects) a.effects.restore(frame.ternCues ?? []);
     applyJetReplay(a.effects.motion, frame.jet ?? {});
     a.effects.update(0, { ...initialJetInput(), lights: true });
   }
@@ -101,7 +107,6 @@ export function poseReplay(o: ReplayPose, a: ReplayFrame, b: ReplayFrame, mix: n
       .applyQuaternion(model.quaternion),
   );
   applyReplayVisuals(o, visual);
-  o.combat.poseReplay(lerp(a.t, b.t));
   if (aircraft.effects) {
     applyJetReplay(aircraft.effects.motion, a.jet ?? {}, b.jet ?? {}, mix);
     aircraft.effects.update(0, { ...initialJetInput(), lights: true });
@@ -138,7 +143,13 @@ export function poseReplay(o: ReplayPose, a: ReplayFrame, b: ReplayFrame, mix: n
     o.snapCamera,
   );
   o.world.update(lerp(a.worldTime, b.worldTime), visual.night);
+  o.world.updateCarrier(
+    model.position,
+    sampleDeckMotion(a.deckMotion, b.deckMotion, mix),
+    sampleWire(a.wire, b.wire, mix),
+  );
   o.vfx.render(lerp(a.t, b.t), o.vfxHeight, o.reducedMotion, o.camera.aspect);
   poseReplayCamera(o.camera, aircraft, o.clock, o.snapCamera);
+  o.combat.poseReplay(lerp(a.t, b.t), o.camera);
   return visual;
 }

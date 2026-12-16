@@ -14,12 +14,10 @@ export type CombatAircraft = {
   /** Stores the model already shows, left on the aircraft instead of a stand-in. */
   keepStores?: string[];
 };
+const fighters = new Set(["f15c", "peregrine", "stormbird", "tomcat"]);
 const registered = new Map<string, CombatAircraft>();
 export function supportsCombat(id: string) {
-  return (
-    ["f15c", "peregrine", "stormbird", "finch-attack"].includes(id) ||
-    registered.has(id)
-  );
+  return fighters.has(id) || id === "finch-attack" || registered.has(id);
 }
 /** The attack-Finch owner can register its declared hardpoints and default loadout here. */
 export function registerCombatAircraft(
@@ -52,23 +50,29 @@ export function combatAircraft(
       gun: null,
       keepStores: ["rocket-pod-7"],
     };
-  if (!["f15c", "peregrine", "stormbird"].includes(id)) return null;
-  // Reuse the measured mounts, including model scaling/CG offsets, rather than
-  // duplicating model-space coordinates. The resulting data is in aircraft metres.
+  if (!fighters.has(id)) return null;
+  // Work in the aircraft frame even if it has already moved in the world.
+  const tomcat = id === "tomcat";
+  const flash = tomcat ? root.getObjectByName("Tomcat_flash") : undefined;
+  if (tomcat && !flash) return null;
   root.updateWorldMatrix(true, true);
   const hardpoints: Hardpoint[] = [];
   root.traverse((node) => {
     if (node.userData.weaponStore !== true) return;
-    // A stand-in hangs from its centre, but a stock missile's origin is its nose.
-    const box = new Box3().setFromObject(node);
-    const position = root.worldToLocal(box.isEmpty() ? node.getWorldPosition(new Vector3()) : box.getCenter(new Vector3()));
+    // Tomcat artwork has named, centred pivots shared with replay. Older
+    // meshes have offsets, so their centres come from their bounding boxes.
+    const box = tomcat ? null : new Box3().setFromObject(node);
+    const position = new Vector3();
+    if (box && !box.isEmpty()) box.getCenter(position);
+    else node.getWorldPosition(position);
+    root.worldToLocal(position);
     hardpoints.push({
-      id: `station-${hardpoints.length + 1}`,
+      id: tomcat ? node.name : `station-${hardpoints.length + 1}`,
       position: [position.x, position.y, position.z],
       loads: ["rocket", "air-to-air"],
     });
   });
-  if (!hardpoints.length) return null;
+  if (!hardpoints.length || (tomcat && hardpoints.length !== 6)) return null;
   const rocketStations = new Set<string>();
   for (const side of [-1, 1]) {
     const point = hardpoints.find(
@@ -82,8 +86,9 @@ export function combatAircraft(
       hardpoint: point.id,
       store: rocketStations.has(point.id) ? "rocket" : "air-to-air",
     })),
-    gun:
-      id === "f15c"
+    gun: flash
+      ? root.worldToLocal(flash.getWorldPosition(new Vector3())).toArray()
+      : id === "f15c"
         ? [F15C_MUZZLE.x, F15C_MUZZLE.y, F15C_MUZZLE.z]
         : // Just outside the skin at z = -4, measured from each model.
           id === "peregrine" ? [1.6, 0.3, -4] : [1, 0, -4],

@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/readme/banner.svg" alt="Pocket Flight: fly Palm Bay, inspect the aircraft, and turn a replay into a film." width="100%"></h1>
 
-Pocket Flight is a browser flight game with six aircraft, missions, free flight, a glass instrument HUD, adaptive audio, and Scene Studio. A separate private wind-tunnel app uses the shared aircraft and flight models for experiments and inspection.
+Pocket Flight is a browser flight game with seven aircraft, missions, free flight, a glass instrument HUD, adaptive audio, and Scene Studio. A separate private wind-tunnel app uses the shared aircraft and flight models for experiments and inspection.
 
 **TypeScript · React · Three.js · Vite · Bun**
 
@@ -26,7 +26,8 @@ The game requires a browser with WebGL. Runtime assets are already under `public
 | Experience                          | Local route                                             |
 | ----------------------------------- | ------------------------------------------------------- |
 | Game, HUD, replay, and Scene Studio | `/` — open Studio from the game UI                      |
-| Fleet aircraft viewer | `/aircraft.html?aircraft=f15c` — choose any of the six aircraft; uses the flight models and moving systems |
+| F-14A Tomcat | `/?aircraft=tomcat` starts in the pilot seat for land departures and free flight. Select **Weapons sandbox** to start aboard USS Nimitz off Anvil Key. Hold **Shift** to bring the engines up to launch power. Release **B** or **Space** if holding the brakes. The catapult releases automatically. Flight assist raises the nose at the bow. For manual flight, ease back with **↓** or **S** when the HUD prompts you. The mission picker also offers the Anvil Key runway under **Weapons sandbox**. Its on-screen controls show the keyboard shortcuts and remaining rounds. The carrier starts in chase view. Press **C** for the cockpit and **C** again for a low landing view. Select **Carrier landing** to practice with the gear and hook down. In normal flight, press **H** or tap **HOOK** to lower the Tomcat’s tailhook. Cross the wires on the angled deck from the stern. A catch idles the throttle and brakes the jet. Press **H** again once stopped to release the wire. Hold Z to zoom. In `/aircraft.html?aircraft=tomcat&view=gear`, switch between Clean and Landing to cycle the gear. Orbit or use Overview to inspect wing sweep. In **Cannon**, use **Hold to spin** to preview the animation on the jet or check **Isolate cannon** to orbit the model on its own. Select **Rocket pods** for a close-up of the sandbox pods. |
+| Fleet aircraft viewer | `/aircraft.html?aircraft=f15c` — inspect all seven aircraft and their moving systems |
 | Finch U-2 viewer                    | `/hangar.html`                                          |
 | Aurelia S32 viewer                  | `/civilian.html`                                        |
 | Aurelia Phenom-based reconstruction | `/aurelia-reference.html` — enlarged airframe, original-size fittings, mechanisms, animated cockpit and cabin inspection |
@@ -132,6 +133,7 @@ Each aircraft has its own folder under `src/aircraft/`. Start there when changin
 | [Finch](src/aircraft/finch/) | Design and mass budget, systems, landing gear, control surfaces, propeller, and the original Finch reference design |
 | [Peregrine](src/aircraft/peregrine/) | Design and mass budget, systems, landing gear, and jet effects layout |
 | [Aurelia](src/aircraft/aurelia/) | Design and mass budget, systems, landing gear, motion, and effects; the flown Phenom 300E-based airframe's tires, hinges and screens in `flight-model.ts` and `flight-displays.ts`; the in-flight cockpit's Citation CJ4-specification avionics in `pro-line.ts` and `pro-line-displays.ts` |
+| [F-14A Tomcat](src/aircraft/tomcat/) | Tandem cockpit, variable wing sweep, undercarriage, engine effects and island flight profile. The [flight asset](public/assets/tomcat-205.glb) includes the instrument pivots and gear rig. To rebuild the flight asset from the local authoring file `assets/f14a/Tomcat-205.glb`, run `node scripts/build-tomcat.mjs`. The separate wind tunnel covers fixed planforms. |
 | [Stormbird](src/aircraft/stormbird/) | Design and mass budget, systems, landing gear, configuration, measured geometry, contacts, kinematics, and mechanisms |
 
 Every aircraft folder has `design.ts`, `systems.ts`, and `landing-gear.ts`. The design file groups that aircraft's component mass budget, geometry, aerodynamic coefficients, and propulsion data. Add future aircraft-specific parts beside these files.

@@ -44,9 +44,11 @@ function profile(
   };
 }
 export const flightProfiles = {
+  tomcat: profile("tomcat", 0.54, 1.75, 0.30, 0.8, 1.25, 0.8),
   f15c: profile("f15c", 0.56, 1.55, 0.28, 0.8, 1.3, 0.8),
   heron: profile("heron", 0.36, 0.72, 0.20, 0.9, 1.6),
   finch: profile("finch", 0.46, 1.05, 0.26, 1.05, 3.5),
+  tern: profile("tern", 0.54, 1.45, 0.3, 0.85, 1.4),
   peregrine: profile("peregrine", 0.54, 1.45, 0.3, 0.85, 1.4),
   aurelia: profile("aurelia", 0.42, 0.88, 0.22, 0.8, 1.1),
   stormbird: profile("stormbird", 0.58, 1.65, 0.3, 0.75, 1.6, 0.65),

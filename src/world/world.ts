@@ -2,6 +2,7 @@ import * as T from "three";
 import { ObstacleIndex, type CollisionObstacles } from "../flight/obstacle-index";
 import { villageRoof, hangarRoof, groundPath, palmGeometry, waveNormals } from "./scenery-geometry";
 import { makeTerrainMaterial } from "./terrain-material";
+import { nimitz, type DeckMotion, type WirePose } from "./nimitz-layout";
 import { loadRangeHeights, rangeLayout, rangeSurface } from "./range-island";
 import { addEnvironmentAssets, type VillageSite, type HangarSite, type LandmarkSite } from "./environment-assets";
 import type { TreeSite } from "./tree-field";
@@ -241,6 +242,7 @@ export function makeWorld(
       waves: { value: oceanWaves },
       heightmap: { value: heightmap },
       rangeMap: { value: rangeMap },
+      ship: { value: new T.Vector2(nimitz.x, nimitz.z) },
       rangeArea: { value: new T.Vector3(rangeLayout.centre.x, rangeLayout.centre.z, rangeLayout.size) },
       night: { value: 0 },
       fogColor: { value: scene.background },
@@ -257,7 +259,7 @@ export function makeWorld(
       }`,
     fragmentShader: `
  #include <logdepthbuf_pars_fragment>
- uniform float time; uniform sampler2D waves; uniform sampler2D heightmap; uniform sampler2D rangeMap; uniform vec3 rangeArea; uniform float night; uniform vec3 fogColor; varying vec3 vWorld;
+ uniform vec2 ship; uniform float time; uniform sampler2D waves; uniform sampler2D heightmap; uniform sampler2D rangeMap; uniform vec3 rangeArea; uniform float night; uniform vec3 fogColor; varying vec3 vWorld;
  void main(){vec2 p=vWorld.xz;vec2 uv=p/2800.+.5;float h=texture2D(heightmap,clamp(uv,0.,1.)).r*320.-45.; if(abs(p.x)>1400.||abs(p.y)>1400.)h=-45.;vec2 ruv=(p-rangeArea.xy)/rangeArea.z+.5;if(ruv.x>0.&&ruv.y>0.&&ruv.x<1.&&ruv.y<1.)h=texture2D(rangeMap,ruv).r*320.-45.;float depth=max(0.,-h);
  vec3 shallow=vec3(.055,.24,.20),deep=vec3(.012,.055,.082);vec3 color=mix(shallow,deep,smoothstep(0.,34.,depth));
  // Three scales at unrelated angles, so no grid can line up. Mipmaps fade each to flat water
@@ -279,6 +281,17 @@ export function makeWorld(
  color+=vec3(.3,.27,.2)*highlight*mix(1.,.28,smoothstep(120.,800.,length(cameraPosition-vWorld)));
  float fresnel=pow(1.-max(0.,dot(view,normal)),5.);
  color=mix(color,vec3(.20,.28,.33),fresnel*.65);
+ // Local wave wash and occlusion along the fixed carrier's waterline.
+ vec2 hull=p-ship;
+ if(abs(hull.x)<52. && abs(hull.y)<190.) {
+   float beam=20.4-20.*pow(clamp((-hull.y-35.)/121.,0.,1.),1.85)
+                  -9.4*pow(clamp((hull.y-92.)/69.,0.,1.),2.4);
+   float d=max(abs(hull.x)-beam, max(-156.-hull.y,hull.y-161.));
+   float wash=d+(chop.b-.5)*2.8+(swell.b-.5)*4.2;
+   float froth=smoothstep(.36,.73,chop.b*.6+ripple.b*.4+.09*sin(d*1.9+time*1.4));
+   color*=.55+.45*smoothstep(.3,16.,wash);
+   color=mix(color,vec3(.42,.64,.65),froth*(1.-smoothstep(.1,4.2,wash))*.74);
+ }
  color*=mix(1.,.29,night);float fog=smoothstep(1500.,6000.,length(p-cameraPosition.xz));
  #include <logdepthbuf_fragment>
  gl_FragColor=vec4(color,1.);
@@ -810,6 +823,9 @@ export function makeWorld(
     get collisionObstacles() { return collisionObstacles; },
     sun,
     ready,
+    updateCarrier(focus: T.Vector3, motion?: DeckMotion, wire?: WirePose) {
+      environment?.updateCarrier(focus, lastTime, motion, wire);
+    },
     /** Centres the shadow map on the aircraft, on whole texels so shadow edges don't crawl. */
     focusSun(focus: T.Vector3) {
       const texel = (2 * SHADOW_REACH) / sun.shadow.mapSize.x,

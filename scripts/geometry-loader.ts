@@ -1,3 +1,5 @@
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { MeshStandardMaterial } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createHash } from "node:crypto";
 
@@ -18,6 +20,15 @@ export async function loadGeometryOnly(
       isGLB ? source.slice(20, 20 + jsonLength) : source,
     ),
   );
+  // Compressed GLBs have a virtual fallback buffer. Keep the buffer indices
+  // intact and skip textures through the loader's material hook instead.
+  if (isGLB && data.extensionsRequired?.includes("EXT_meshopt_compression")) {
+    const { scene, animations } = await new GLTFLoader()
+      .setMeshoptDecoder(MeshoptDecoder)
+      .register(() => ({ name: "geometry-only", loadMaterial: async () => new MeshStandardMaterial() }))
+      .parseAsync(source.buffer, "");
+    return { scene, animations: keepAnimations ? animations : [], sha256: createHash("sha256").update(source).digest("hex") };
+  }
   const buffers: Uint8Array[] = await Promise.all(
     data.buffers.map(async (b: { uri?: string }, index: number) =>
       isGLB && index === 0 && !b.uri

@@ -1,3 +1,6 @@
+import { ternWheels, ternProbes } from "../aircraft/tern/contact";
+import { tomcatWheelPose } from "../aircraft/tomcat/landing-gear";
+import { tomcatProbes } from "../aircraft/tomcat/mechanisms";
 import { Quaternion, Vector3 } from "three";
 import type { AircraftId } from "../aircraft/aircraft";
 import collisionGeometry from "../aircraft/airframe-collision.json";
@@ -8,6 +11,7 @@ import {
   aureliaWheels,
   legacyAureliaWheels,
   finchWheels,
+  tomcatWheels,
   f15cWheels,
   heronWheels,
   peregrineWheels,
@@ -30,6 +34,8 @@ export type ContactProbe = {
   terrain?: boolean;
 };
 export const aircraftWheels = {
+  tomcat: tomcatWheels,
+  tern: ternWheels,
   f15c: f15cWheels,
   heron: heronWheels,
   aurelia: aureliaWheels,
@@ -38,9 +44,16 @@ export const aircraftWheels = {
   stormbird: stormbirdWheels,
 };
 
+/** Longitudinal location of the forward axle with landing gear down. */
+export function noseWheelZ(id: AircraftId) {
+  return aircraftWheels[id].reduce((z, wheel) => Math.min(z, wheel.center.z), Infinity);
+}
+
 // Compound collision spheres and skin samples measured offline from the saved
 // meshes. Asset hashes and the authoring transforms travel with the data.
 export function airframeProbes(id: AircraftId): ContactProbe[] {
+  if (id === "tern") return ternProbes();
+  if (id === "tomcat") return tomcatProbes();
   const measured = id === "f15c" ? f15cCollision : id === "heron" ? heronCollision : collisionGeometry.models[id];
   return measured.probes.map((p) => ({
     center: new Vector3().fromArray(p.center),
@@ -51,6 +64,7 @@ export function airframeProbes(id: AircraftId): ContactProbe[] {
 
 // Aurelia and Stormbird tire contacts follow their authored retraction paths.
 export function wheelPose(id: AircraftId, index: number, extension: number) {
+  if (id === "tomcat") return tomcatWheelPose(index, extension);
   if (id === "f15c") return f15cWheelPose(index, extension);
   const wheel = aircraftWheels[id][index];
   const center = wheel.center.clone(),

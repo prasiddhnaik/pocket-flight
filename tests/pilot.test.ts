@@ -8,7 +8,7 @@ import seats from "../src/aircraft/pilot-seats.json";
 import rig from "../src/aircraft/pilot-rig.json";
 
 const model = () => loadGeometryOnly(new URL("../public/assets/pilot/fighter-pilot.glb", import.meta.url));
-const ids: AircraftId[] = ["finch", "heron", "f15c", "peregrine", "stormbird", "aurelia"];
+const ids: AircraftId[] = ["finch", "heron", "f15c", "peregrine", "stormbird", "aurelia", "tomcat"];
 
 test("the pilot model is rigged, skinned and light enough for every aircraft", async () => {
   const { scene } = await model();

@@ -1,13 +1,17 @@
+import type { TernEffects } from "../aircraft/tern/effects";
+import type { TernCues } from "../aircraft/tern/cues";
 import type * as T from "three";
+import type { WirePose } from "../world/nimitz-layout";
 import type { JetMotion } from "../aircraft/jet-effects";
 import type { SurfacePose } from "../aircraft/finch/control-surfaces";
 import type { InstrumentData } from "../hud/instrument-data";
 import type { ExportState } from "../replay/replay-export";
 import type { CombatFrame } from "./combat/tape";
 import type { FlightPhysics } from "./physics";
-export type CameraMode = "chase" | "cockpit" | "landing" | "cinematic";
+export type CameraMode = "chase" | "cockpit" | "landing" | "cinematic" | "wing";
 export type GameMode = "menu" | "playing" | "paused" | "result" | "replay";
 export type Snapshot = {
+  tern?: TernEffects["status"];
   speed: number;
   altitude: number;
   agl: number;
@@ -24,11 +28,22 @@ export type Snapshot = {
   stall: boolean;
   crashed: boolean;
   grounded: boolean;
+  onDeck?: boolean;
+  carrierLaunch?: FlightPhysics["carrierLaunch"];
+  carrierTaxi?: FlightPhysics["carrierTaxi"];
   gearPosition: number;
   flapPosition: number;
   automaticConfiguration: boolean;
   slowingToLand: boolean;
   speedBrake: number;
+  tomcat?: {
+    sweep: number;
+    load: number;
+    burner: boolean;
+    hook: "up" | "lowering" | "down" | "raising";
+    wire?: number;
+    stopped: boolean;
+  };
   speedProtection: boolean;
   elevatorTrim: number;
   damage: FlightPhysics["damage"];
@@ -48,6 +63,8 @@ export type Snapshot = {
   instruments: InstrumentData;
 };
 export type ReplayFrame = {
+  deckMotion?: FlightPhysics["deckMotion"];
+  wire?: WirePose;
   gearPosition?: number;
   flapPosition?: number;
   automaticConfiguration?: boolean;
@@ -59,6 +76,7 @@ export type ReplayFrame = {
   t: number;
   worldTime: number;
   jet?: Omit<JetMotion, "update">;
+  ternCues?: TernCues;
   throttle: number;
   speed: number;
   suspension: number;

@@ -1,9 +1,12 @@
+import { ternWheels } from "../aircraft/tern/contact";
+import { sweepStation } from "../aircraft/tomcat/mechanisms";
 import * as T from "three";
 import type { AircraftId } from "../aircraft/aircraft";
 import { groundAt } from "../world/terrain";
 import { F15C_NOZZLE } from "../aircraft/f15c/design";
 import {
   finchWheels,
+  tomcatWheels,
   f15cWheels,
   heronWheels,
   peregrineWheels,
@@ -40,8 +43,11 @@ export type VfxInput = {
   /** Engine power and burner, 0 to 1. */
   power?: number;
   burner?: number;
+  sweep?: number;
 };
 const wheels = {
+  tomcat: tomcatWheels,
+  tern: ternWheels,
   f15c: f15cWheels,
   heron: heronWheels,
   finch: finchWheels,
@@ -55,6 +61,8 @@ export const f15cEmissionDatum = {
   wing: [6.45, -0.06, 3.85],
 };
 const datums = {
+  tern: { exhaust: [0, -0.026, 8.1], wing: [5.98, 0.05, 3.3] },
+  tomcat: { exhaust: [1.438, -0.429, 7.816], wing: [9.775, -0.071, 4.06] },
   f15c: f15cEmissionDatum,
   heron: { exhaust: [0.70, -0.16, -3.25], wing: [7.935, 1.15, -0.26] },
   finch: { exhaust: [0.42, -0.25, -1.55], wing: [5.49, 0.18, 0.55] },
@@ -350,6 +358,7 @@ export class FlightVfx {
       if (strength <= 0.02 || (layer.hz === 30 && !coarse)) continue;
       for (const side of [-1, 1]) {
         this.point.fromArray(datum[layer.source]);
+        if (i.id === "tomcat" && layer.source === "wing") sweepStation(this.point, i.sweep ?? 0);
         this.point.x *= side;
         this.point.applyQuaternion(i.rotation).add(i.position);
         this.streak.copy(i.velocity).multiplyScalar(-1 / layer.hz);

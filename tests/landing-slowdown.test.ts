@@ -23,6 +23,7 @@ const topKnots: Record<AircraftId, number> = {
   peregrine: 436,
   stormbird: 439,
   f15c: 440,
+  tomcat: 444,
 };
 // Fast enough to fly clean, slow enough for full flaps: about 1.72 x clean stall.
 const flapKnots = {
@@ -31,9 +32,10 @@ const flapKnots = {
   peregrine: 132,
   stormbird: 136,
   f15c: 181,
+  tomcat: 150,
 };
-const flapped = ["heron", "aurelia", "peregrine", "stormbird", "f15c"] as const;
-const retractable: AircraftId[] = ["aurelia", "peregrine", "stormbird", "f15c"];
+const flapped = ["heron", "aurelia", "peregrine", "stormbird", "f15c", "tomcat"] as const;
+const retractable: AircraftId[] = ["aurelia", "peregrine", "stormbird", "f15c", "tomcat"];
 const everyAircraft = Object.keys(topKnots) as AircraftId[];
 
 function cruising(id: AircraftId, knots = topKnots[id] * 0.9, power = 0.5) {

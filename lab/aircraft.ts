@@ -2,6 +2,9 @@ import type { AircraftId } from "../src/aircraft/aircraft";
 import stormbirdGeometry from "../src/aircraft/stormbird/stormbird-geometry.json";
 
 // Runtime calibration tools must keep using the assets flown by the game.
+// The analytical lab accepts only fixed planforms with extracted wing stations.
+// The variable-sweep Tomcat and the animated Tern have no extracted wing stations.
+type MeasuredAircraftId = Exclude<AircraftId, "tomcat" | "tern">;
 export const runtimeAircraftCatalog = {
   f15c: {
     name: "F-15C Eagle", asset: "f15c-eagle.glb", scale: 1, offsetY: 0, camber: 0,
@@ -48,7 +51,7 @@ export const runtimeAircraftCatalog = {
     section: "Original CAD, 14% NACA-style section with 2% sinusoidal camber; estimated whole-aircraft polar.",
   },
 } satisfies Record<
-  AircraftId,
+  MeasuredAircraftId,
   {
     name: string;
     asset: string;

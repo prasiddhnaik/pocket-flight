@@ -16,7 +16,9 @@ export type InputHost = {
   restart(): void;
   toggleAudio(): void;
   toggleGear(): void;
+  toggleHook(): void;
   cycleFlaps(): void;
+  playTern?(sequence: boolean): void;
   adjustTrim(change: number): void;
   /** Window lost focus: release keys and held weapons, pause play. */
   blur(): void;
@@ -64,7 +66,7 @@ export class GameInput {
   private keydown = (e: KeyboardEvent) => {
     const host = this.host;
     if (
-      document.querySelector('[role="dialog"]') ||
+      document.querySelector('[role="dialog"], dialog[open]') ||
       (e.target as HTMLElement)?.closest("input,textarea,select")
     )
       return;
@@ -86,7 +88,10 @@ export class GameInput {
     if (e.code === "KeyR" && host.mode !== "menu") host.restart();
     if (e.code === "KeyM") host.toggleAudio();
     if (e.code === "KeyG") host.toggleGear();
+    if (e.code === "KeyH") host.toggleHook();
     if (e.code === "KeyF") host.cycleFlaps();
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyL" || e.code === "KeyV"))
+      host.playTern?.(e.code === "KeyV");
   };
   private keyup = (e: KeyboardEvent) => {
     this.host.keys.delete(e.code);

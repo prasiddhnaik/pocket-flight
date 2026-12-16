@@ -152,9 +152,10 @@ export class CombatRange {
     this.visuals?.update(dt, impacts, this.viewScale);
   }
   /** The sandbox's state for a replay frame; takes the blasts since the last call. */
-  capture(): CombatFrame | undefined {
+  capture(flash = 0): CombatFrame | undefined {
     if (!this.simulation) return undefined;
     const frame = captureCombat(this.simulation, this.blasts);
+    if (flash) frame.flash = flash;
     this.blasts = [];
     return frame;
   }
@@ -167,8 +168,8 @@ export class CombatRange {
     this.replayGroup.add(combat.visuals.group);
     this.replay = { combat, frames };
   }
-  poseReplay(time: number) {
-    this.replay?.combat.pose(this.replay.frames, time, this.viewScale, true);
+  poseReplay(time: number, camera: Camera) {
+    this.replay?.combat.pose(this.replay.frames, time, this.viewScale, true, camera);
   }
   endReplay() {
     this.replay?.combat.dispose();

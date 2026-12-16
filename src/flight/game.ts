@@ -1,3 +1,5 @@
+import { TernEffects } from "../aircraft/tern/effects";
+import { TomcatEffects } from "../aircraft/tomcat/effects";
 import * as T from "three";
 import { displayDemo } from "../aircraft/cockpit-displays";
 import { makeWorld } from "../world/world";
@@ -12,7 +14,8 @@ import { ISLAND_FLIGHT_MODEL } from "./flight-envelope";
 import { missions, scoreFlight } from "./missions";
 import type { Mission, FlightResult } from "./missions";
 import { engineVoice, FlightAudio } from "../audio/audio";
-import { terrainHeight, groundHeight, onPavement, rangeRunway, runways } from "../world/terrain";
+import { catapult, nimitz } from "../world/nimitz-layout";
+import { groundAt, groundHeight, onPavement, rangeRunway, runways } from "../world/terrain";
 import { FlightVfx, type VfxInput } from "./flight-vfx";
 import { CannonEffects } from "./cannon-effects";
 import { CombatRange } from "./combat/combat";
@@ -140,7 +143,7 @@ export class PocketFlight {
     this.combat = new CombatRange(
       container,
       (x, z) => Math.max(0, groundHeight(x, z)),
-      (x, z) => terrainHeight(x, z) < 0.25,
+      (x, z) => groundAt(x, z).water,
       this.audio,
       () => {
         // The ramp crew reloads the gun and tops the tanks along with the stores.
@@ -176,12 +179,14 @@ export class PocketFlight {
       resume: () => this.resume(),
       stopReplay: () => this.stopReplay(),
       cycleCamera: () => this.cycleCamera(),
+      playTern: (all) => this.playTern(all),
       restart: () => {
         if (this.restartLocked()) this.onToast("Land and stop on a runway to rearm.");
         else this.start(this.mission);
       },
       toggleAudio: () => this.audio.toggle(),
       toggleGear: () => this.toggleGear(),
+      toggleHook: () => this.toggleHook(),
       cycleFlaps: () => this.cycleFlaps(),
       adjustTrim: (change) => this.adjustTrim(change),
       blur: () => this.blur(),
@@ -263,6 +268,16 @@ export class PocketFlight {
 
   // ---- Pilot commands -------------------------------------------------------
 
+  toggleHook() {
+    const p = this.physics;
+    if (this.mode !== "playing" || this.aircraft.id !== "tomcat" || p.crashed) return;
+    if (!p.toggleHook()) {
+      this.onToast(p.carrierLaunch ? "Hook locked during launch." : "Wait for the jet to stop before releasing the wire.");
+      return;
+    }
+    this.onToast(p.recovery.down ? "Lowering tailhook" : "Raising tailhook");
+    this.emit();
+  }
   toggleGear() {
     if (this.mode !== "playing") return;
     if (!this.physics.jet) {
@@ -339,6 +354,22 @@ export class PocketFlight {
     this.renderer.compile(this.scene, this.camera);
     hidden.forEach((object) => (object.visible = false));
   }
+  playTern(all: boolean) {
+    const effects = this.aircraft.effects;
+    if (!(effects instanceof TernEffects) || this.mode !== "playing" || this.physics.crashed) return;
+    if (this.physics.grounded) {
+      this.onToast("Flight animations are available in the air.");
+      return;
+    }
+    effects.play(all);
+    this.emit();
+  }
+  toggleWingView() {
+    if (this.aircraft.id !== "tern" || this.mode !== "playing") return;
+    this.cameraMode = this.cameraMode === "wing" ? "chase" : "wing";
+    this.orbit = { x: 0, y: 0 };
+    this.emit();
+  }
   private updateJet(dt: number) {
     this.aircraft.setConfiguration(this.mode === "menu" ? 0 : this.physics.flapPosition, this.physics.gearSteering);
     const effects = this.aircraft.effects;
@@ -350,13 +381,14 @@ export class PocketFlight {
       ...this.aircraft.surfaces.snapshot(),
       throttle: menu ? 0.45 : p.engineOut || p.crashed ? 0 : p.enginePower,
       speed: menu ? 50 : p.airspeed,
-      gunFiring: !menu && this.aircraft.id === "f15c" && this.cannon.firing,
+      gunFiring: !menu && this.cannon.firing && (effects instanceof TomcatEffects || this.aircraft.id === "f15c"),
       grounded: !menu && p.grounded,
       speedBrake: this.aircraft.id === "f15c" && !menu && this.controls().brake ? 1 : 0,
       controlsResolved: !menu,
-      powerResolved: !menu && this.aircraft.id === "f15c",
+      powerResolved: !menu && (this.aircraft.id === "f15c" || effects instanceof TomcatEffects),
+      sweep: menu ? 0.2 : p.wingSweep,
       groundSpeed: p.velocity.dot(new T.Vector3(0, 0, -1).applyQuaternion(p.quaternion)),
-      ...(!menu ? { gearPosition: p.gearPosition, gearSteering: p.gearSteering } : {}),
+      ...(!menu ? { gearPosition: p.gearPosition, gearSteering: p.gearSteering } : effects instanceof TomcatEffects ? { gearPosition: 0 } : {}),
       gear: !menu && p.gearPosition > 0.5,
       damage: menu ? 0 : p.damage.engine,
     };
@@ -364,7 +396,11 @@ export class PocketFlight {
     input.flaps = menu ? 0 : p.flapPosition;
     if ("setAtmosphericEffects" in effects) effects.setAtmosphericEffects(false);
     effects.setReducedMotion(this.reducedMotion);
-    effects.update(menu && this.reducedMotion ? 0 : dt, input);
+    const step = menu && this.reducedMotion ? 0 : dt;
+    if (effects instanceof TomcatEffects) {
+      effects.motion.hookAngle = menu ? 0 : p.recovery.angle;
+      effects.update(step, input, menu ? [] : p.wheelContacts);
+    } else effects.update(step, input);
   }
   setPaint(index: number) {
     this.paintIndex = index;
@@ -382,6 +418,10 @@ export class PocketFlight {
     if (mission.id === "combat" && !supportsCombat(combatId)) {
       this.onToast("Choose a combat aircraft to enter the range."); return;
     }
+    if (mission.carrier && mission.airStart && this.aircraft.id !== "tomcat") {
+      this.onToast("Select the F-14A for carrier landing practice.");
+      return;
+    }
     this.combat.stop();
     this.archiveQuietly();
     this.recordingId = crypto.randomUUID();
@@ -397,10 +437,12 @@ export class PocketFlight {
     this.crashDelay = 0;
     const p = this.physics;
     p.strongWind = mission.id === "crosswind";
-    p.reset(mission.airStart, mission.short, mission.id === "combat" ? rangeRunway : undefined);
+    const departure = mission.id === "combat" ? (mission.carrier ? nimitz : rangeRunway) : undefined;
+    p.reset(mission.airStart, mission.short, departure);
     this.aircraft.surfaces.reset();
     this.aircraft.propellerMotion.reset();
-    this.aircraft.effects?.reset();
+    if (this.aircraft.effects instanceof TernEffects) this.aircraft.effects.reset(mission.airStart);
+    else this.aircraft.effects?.reset();
     p.engineOut = mission.id === "emergency";
     if (p.engineOut) {
       p.throttle = 0;
@@ -441,11 +483,13 @@ export class PocketFlight {
     this.replayClock = 0;
     this.vfx.reset();
     this.vfxVelocity.copy(p.velocity);
-    this.cameraMode = "chase";
+    this.cameraMode = this.aircraft.id === "tomcat" && !mission.carrier ? "cockpit" : "chase";
+    if (this.aircraft.id === "tomcat") this.updateJet(0);
     this.orbit = { x: 0, y: 0 };
     this.rings.build(mission.rings, p.position);
+    const effects = this.aircraft.effects;
+    this.cannon.reset(p, mission.id !== "combat", effects instanceof TomcatEffects ? effects.flashAnchor : undefined);
     this.warmShaders();
-    this.cannon.reset(p, mission.id !== "combat");
     this.debris.clear();
     this.camera.position
       .copy(p.position)
@@ -457,7 +501,7 @@ export class PocketFlight {
     this.camera.lookAt(p.position);
     this.audio.start();
     this.recordReplay(true);
-    this.onToast(this.briefing(mission));
+    this.onToast(mission.carrier ? "" : this.briefing(mission));
     this.emit();
   }
   private briefing(mission: Mission) {
@@ -467,6 +511,8 @@ export class PocketFlight {
       ? "You have the controls. Enjoy the view."
       : !p.jet
         ? `Hold Shift to add throttle. ${rotate}`
+        : this.aircraft.id === "tern"
+          ? `Hold Shift for thrust. ${rotate} Use Wing for close-ups once airborne.`
         : this.aircraft.id === "stormbird"
           ? `Hold Shift for thrust. ${rotate} Stormbird accelerates quickly; plan a longer approach.`
           : this.aircraft.id === "aurelia"
@@ -482,7 +528,10 @@ export class PocketFlight {
         : this.aircraft.id === "f15c"
           ? " Hold J or FIRE to use the cannon; aim at the orange practice targets."
           : "";
-    return opening + departure + weapons;
+    const cameraHint = this.aircraft.id === "tern" && mission.airStart
+      ? " L for one shot, V for the full sequence. Select Wing for close-ups."
+      : this.aircraft.id === "tomcat" ? " C for chase view. Hold Z to zoom." : "";
+    return opening + departure + cameraHint + weapons;
   }
   private showWholeAircraft() {
     this.aircraft.group.visible = true;
@@ -513,6 +562,7 @@ export class PocketFlight {
     if (this.mode === "replay") this.stopReplay();
     if (this.replayVideo.busy) this.replayVideo.cancel();
     this.mode = "menu";
+    if (this.aircraft.effects instanceof TernEffects) this.aircraft.effects.reset(true);
     this.combat.stop();
     this.cannon.suspend();
     this.combat.suspend();
@@ -525,7 +575,11 @@ export class PocketFlight {
     this.emit();
   }
   cycleCamera() {
-    const modes: CameraMode[] = ["chase", "cockpit", "landing", "cinematic"];
+    const modes: CameraMode[] = this.aircraft.id === "tern"
+      ? ["chase", "cockpit", "wing", "landing", "cinematic"]
+      : this.aircraft.id === "tomcat" && !this.mission.carrier
+      ? ["cockpit", "chase", "landing", "cinematic"]
+      : ["chase", "cockpit", "landing", "cinematic"];
     this.cameraMode = modes[(modes.indexOf(this.cameraMode) + 1) % modes.length];
     this.orbit = { x: 0, y: 0 };
     this.onToast(`${this.cameraMode[0].toUpperCase() + this.cameraMode.slice(1)} camera`);
@@ -590,6 +644,7 @@ export class PocketFlight {
         this.landedAt = e.runway;
         this.landingSink = e.sink ?? 0;
         this.landingAccuracy = e.accuracy ?? 0;
+        if (e.runway === nimitz.name && p.aircraftId === "tomcat") continue;
         this.onToast(
           `${e.part && e.part !== "gear" ? "Airframe touchdown. Assess the damage." : e.sink! < 2 ? "Butter-smooth touchdown." : "Touchdown."} Hold B to brake.`,
         );
@@ -635,7 +690,7 @@ export class PocketFlight {
       night: this.night,
       ring: this.ringIndex,
       debris: this.debris,
-      combat: this.mission.id === "combat" ? this.combat.capture() : undefined,
+      combat: this.mission.id === "combat" ? this.combat.capture(this.cannon.takeFlash()) : undefined,
     });
   }
   private recordReplay(force = false) {
@@ -734,6 +789,7 @@ export class PocketFlight {
       speed: p.airspeed,
       grounded: p.grounded,
       load: this.vfxLoad,
+      sweep: p.wingSweep,
       suspension: p.suspension,
       power: p.engineOut ? 0 : p.enginePower,
       burner: this.aircraft.effects?.motion.burner ?? 0,
@@ -799,6 +855,10 @@ export class PocketFlight {
     const p = this.physics,
       model = this.aircraft.group;
     const live = this.mode !== "menu" && this.mode !== "replay";
+    if (this.aircraft.effects instanceof TernEffects)
+      this.aircraft.effects.cockpit(this.cameraMode === "cockpit" && live);
+    if (this.aircraft.effects instanceof TomcatEffects)
+      this.aircraft.effects.cockpit(this.cameraMode === "cockpit" && live, p, routeTarget(this.mission, this.ringIndex) ?? undefined);
     this.aircraft.interior?.setActive(this.cameraMode === "cockpit" && live);
     this.aircraft.pilot?.setFirstPerson(this.cameraMode === "cockpit" && this.mode !== "menu");
     if (this.mode === "menu") {
@@ -826,10 +886,11 @@ export class PocketFlight {
         physics: p,
         mode: this.cameraMode,
         playing: this.mode === "playing",
-        position,
+        position: this.aircraft.id === "tomcat" ? model.position : position,
         quaternion,
         orbit: this.orbit,
         dragging: this.input.dragging,
+        reducedMotion: this.reducedMotion,
         zoom: this.keys.has("KeyZ"),
         time: this.time,
         dt,
@@ -844,14 +905,19 @@ export class PocketFlight {
     this.previousPosition.copy(p.position);
     this.previousQuaternion.copy(p.quaternion);
     this.vfxVelocity.copy(p.velocity);
+    const held = p.carrierLaunch === "held";
+    const caught = p.recovery.caught;
     p.step(STEP, this.controls(), this.world.collisionObstacles);
+    if (held && p.carrierLaunch === "stroke") this.audio.catapult();
+    if (!caught && p.recovery.caught) this.audio.wireCatch();
     const combat = this.mission.id === "combat";
     if (this.aircraft.id === "f15c" || combat) {
       const allowed = !p.crashed && !document.querySelector('[role="dialog"]');
       const trigger = this.keys.has("KeyJ") || (combat && this.combat.gunPressed());
       const result = this.cannon.step(STEP, p,
         trigger && allowed && (!combat || this.combat.hasGun),
-        combat ? this.combat.targets() : undefined, combat ? this.combat.gun : undefined);
+        combat ? this.combat.targets() : undefined, combat ? this.combat.gun : undefined,
+        this.aircraft.bodyCompression(p.suspension, true));
       if (result.fired) this.audio.cannonBurst();
       if (combat) this.combat.step(STEP, p, this.keys, allowed, result.hits, p.grounded && !p.crashed, onPavement(p.position.x, p.position.z));
     }
@@ -912,8 +978,9 @@ export class PocketFlight {
     );
     if (this.aircraft.interior?.active) this.aircraft.interior.update(this.cockpitState(fuel), dt);
     if (this.aircraft.pilot && !menu) {
-      const input = this.controls();
-      this.aircraft.pilot.update({ pitch: input.pitch, roll: input.roll, yaw: input.yaw, power: p.enginePower });
+      const tomcat = this.aircraft.effects instanceof TomcatEffects;
+      const input = tomcat ? this.aircraft.surfaces.snapshot() : this.controls();
+      this.aircraft.pilot.update({ pitch: input.pitch, roll: input.roll, yaw: input.yaw, power: tomcat ? p.throttle : p.enginePower });
     }
   }
   private updateAudio() {
@@ -934,7 +1001,7 @@ export class PocketFlight {
     this.audio.updateMusic({
       mode: this.mode,
       speed: sound?.speed ?? p.airspeed,
-      grounded: sound ? sound.p.y < terrainHeight(sound.p.x, sound.p.z) + 3 : p.grounded,
+      grounded: sound ? sound.p.y < groundHeight(sound.p.x, sound.p.z) + 3 : p.grounded,
       night: sound?.night ?? this.night,
       warning: this.mode === "playing" && (p.stall || p.crashed || p.engineOut),
       visible: !document.hidden && !this.suspended,
@@ -982,9 +1049,14 @@ export class PocketFlight {
     this.cameraUpdate(this.mode === "replay" ? elapsed : dt);
     this.inspection?.update(this.aircraft, this.camera, this.physics, this.mode, this.cannon.simulation.ammunition, this.cannon.firing);
     const combat = this.mission.id === "combat";
-    this.cannon.render((this.aircraft.id === "f15c" || (combat && this.combat.hasGun)) && this.mode === "playing", this.camera, this.aircraft.group, true, !combat);
+    this.cannon.render((this.aircraft.id === "f15c" || (combat && this.combat.hasGun)) && this.mode === "playing", this.camera, this.aircraft.group, true, !combat, this.cameraMode === "cockpit");
     this.combat.render(combat && this.mode === "playing", this.cannon.simulation.ammunition, this.camera, this.physics, combat && this.mode !== "menu" && this.mode !== "replay", this.renderer.domElement.height);
     this.updateAudio();
+    if (this.mode !== "replay") {
+      const { position, quaternion } = this.aircraft.group;
+      const flight = this.mode !== "menu" ? this.physics : undefined;
+      this.world.updateCarrier(position, flight?.deckMotion, flight?.recovery.cable(position, quaternion));
+    }
     this.world.focusSun(this.aircraft.group.position);
     this.renderer.render(this.scene, this.camera);
     this.replayVideo.draw(this.renderer.domElement);
@@ -1005,10 +1077,14 @@ export class PocketFlight {
     const p = this.physics;
     const replay = this.replaySample;
     const motion = this.aircraft.effects?.motion;
+    const taxi = replay ? undefined : p.carrierTaxi;
+    const target = taxi
+      ? taxi.liningUp ? null : new T.Vector3(nimitz.x + catapult.x, nimitz.y, nimitz.z + catapult.z)
+      : routeTarget(this.mission, this.ringIndex);
     this.onSnapshot({
       speed: p.airspeed * 1.94384,
       altitude: p.position.y * 3.28084,
-      agl: (p.position.y - Math.max(0, terrainHeight(p.position.x, p.position.z))) * 3.28084,
+      agl: (p.position.y - groundHeight(p.position.x, p.position.z)) * 3.28084,
       throttle: p.throttle * 100,
       health: p.health,
       heading: ((((-p.yaw * 180) / Math.PI) % 360) + 360) % 360,
@@ -1029,11 +1105,23 @@ export class PocketFlight {
       stall: p.stall,
       crashed: p.crashed,
       grounded: p.grounded,
+      carrierLaunch: p.carrierLaunch,
+      carrierTaxi: taxi,
+      onDeck: p.grounded && groundAt(p.position.x, p.position.z).runway === nimitz,
       gearPosition: replay ? (motion?.gear ?? replay.gearPosition ?? 1) : p.gearPosition,
       flapPosition: replay ? (motion?.flaps ?? replay.flapPosition ?? 0) : p.flapPosition,
       automaticConfiguration: replay?.automaticConfiguration ?? p.automaticConfiguration,
       slowingToLand: !replay && p.slowingToLand,
       speedBrake: replay ? 0 : p.airbrakePosition,
+      tern: this.aircraft.effects instanceof TernEffects ? this.aircraft.effects.status : undefined,
+      tomcat: this.aircraft.effects instanceof TomcatEffects ? {
+        hook: p.recovery.extension >= 1 ? "down" : p.recovery.extension <= 0 ? "up" : p.recovery.down ? "lowering" : "raising",
+        wire: p.recovery.caught ? p.recovery.wire!.index + 1 : undefined,
+        stopped: p.recovery.stopped,
+        sweep: 20 + 48 * this.aircraft.effects.motion.sweep,
+        load: p.loadFactor,
+        burner: this.aircraft.effects.motion.burner > 0.12,
+      } : undefined,
       speedProtection: p.speedProtectionActive,
       elevatorTrim: replay?.elevatorTrim ?? p.elevatorTrim,
       damage: { ...p.damage },
@@ -1041,7 +1129,7 @@ export class PocketFlight {
       z: p.position.z,
       pitch: p.pitch,
       roll: p.roll,
-      target: screenTarget(routeTarget(this.mission, this.ringIndex), this.camera, p.position),
+      target: screenTarget(target, this.camera, p.position),
       camera: this.cameraMode,
       mode: this.mode,
       fps: this.fps,

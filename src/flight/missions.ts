@@ -19,6 +19,7 @@ export type Mission = {
   icon: string;
   airStart: boolean;
   short?: boolean;
+  carrier?: boolean;
   land?: string;
   rings: Vector3[];
   par: number;
@@ -202,4 +203,22 @@ export function scoreFlight(
   };
 }
 
-export const combatMission: Mission = { id: "combat", name: "Weapons sandbox", eyebrow: "SANDBOX", description: "Fire rockets and missiles at the Anvil Key dummies", duration: "Open range", difficulty: "Practice", icon: "flag", airStart: false, rings: [], par: 0 };
+export const combatMission: Mission = { id: "combat", name: "Weapons sandbox", eyebrow: "SANDBOX", description: "Depart from the Anvil Key runway for range practice.", duration: "Open range", difficulty: "Practice", icon: "flag", airStart: false, rings: [], par: 0 };
+
+export const carrierMission: Mission = {
+  ...combatMission,
+  name: "USS Nimitz",
+  eyebrow: "WEAPONS SANDBOX",
+  description: "Launch from the flight deck off Anvil Key.",
+  icon: "ship",
+  carrier: true,
+};
+
+export const carrierLandingMission: Mission = {
+  ...carrierMission,
+  name: "Carrier landing",
+  eyebrow: "F-14A PRACTICE",
+  description: "Start on final for USS Nimitz with gear and hook down. Catch a wire on the angled deck.",
+  icon: "landing",
+  airStart: true,
+};

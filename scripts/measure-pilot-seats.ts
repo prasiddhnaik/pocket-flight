@@ -106,6 +106,26 @@ async function heron(): Promise<MeasuredSeat> {
   };
 }
 
+// Tomcat's baked controls live in the airframe, with a half-turn about Y.
+// Report the grip offsets in the same game axes as the rest of the fleet.
+async function tomcat(): Promise<MeasuredSeat> {
+  const { scene } = await loadGeometryOnly(asset("tomcat-205.glb"));
+  scene.updateMatrixWorld(true);
+  const stick = scene.getObjectByName("Stick")!;
+  const pivot = stick.getWorldPosition(new T.Vector3());
+  const grip = new T.Box3().setFromObject(stick, true);
+  const throttle = new T.Box3().setFromObject(scene.getObjectByName("Throttle")!, true);
+  const palm = throttle.getCenter(new T.Vector3());
+  palm.y = throttle.max.y - 0.045;
+  return {
+    eye: [0, 1, -5.55],
+    right: { kind: "stick", pivot: v(pivot), rest: [0, 0, 0, 1], grip: v(new T.Vector3(0, grip.max.y - pivot.y - 0.045, 0.055)) },
+    left: { kind: "throttle", at: v(palm) },
+    pedals: [[-0.15, -0.12, -6.24], [0.15, -0.12, -6.24]],
+    pedalsMove: false,
+  };
+}
+
 export async function measurePilotSeats() {
   return {
     finch: await finch(),
@@ -114,6 +134,7 @@ export async function measurePilotSeats() {
     peregrine: await cockpit("peregrine"),
     stormbird: await cockpit("stormbird"),
     aurelia: await cockpit("aurelia"),
+    tomcat: await tomcat(),
   } satisfies Record<AircraftId, MeasuredSeat>;
 }
 

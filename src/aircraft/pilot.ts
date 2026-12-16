@@ -38,7 +38,9 @@ export type PilotSeat = {
 export type PilotControls = { pitch: number; roll: number; yaw: number; power: number };
 
 // Measured control positions (scripts/measure-pilot-seats.ts) plus each seat's posture.
-const POSTURE: Record<AircraftId, { recline: number; eye?: V; size?: number; outsideSize?: number; clearSeatView?: boolean; outside?: V }> = {
+// The Tern carries its own skinned pilot. Only the other models use the shared seats.
+type SharedPilotId = Exclude<AircraftId, "tern">;
+const POSTURE: Record<SharedPilotId, { recline: number; eye?: V; size?: number; outsideSize?: number; clearSeatView?: boolean; outside?: V }> = {
   // 10 cm forward of the old camera so the feet reach the rudder pedals.
   // The canopy is 7 cm above the eye. Outside, a 1.57 m figure sits lower and back against the seat, under the
   // glass, and its boots stop short in the footwell; from the seat the full-size legs reach the pedals in view.
@@ -47,6 +49,7 @@ const POSTURE: Record<AircraftId, { recline: number; eye?: V; size?: number; out
   // helmet 3 cm under the cabin roof.
   heron: { recline: 0.2, eye: [-0.4, 0.56, -1.0] },
   // Nearly upright against the jets' upright seat backs; reclining would push the hips off the cushion.
+  tomcat: { recline: 0.08, size: 0.9, clearSeatView: true, outside: [0, 0, 0.05] },
   f15c: { recline: 0.05 },
   peregrine: { recline: 0.05 },
   stormbird: { recline: 0.05 },
@@ -55,11 +58,11 @@ const POSTURE: Record<AircraftId, { recline: number; eye?: V; size?: number; out
   aurelia: { recline: 0.2, size: 0.9, clearSeatView: true, outside: [-0.084, 0.053, -0.11] },
 };
 export const pilotSeats = Object.fromEntries(
-  (Object.keys(POSTURE) as AircraftId[]).map((id) => {
+  (Object.keys(POSTURE) as SharedPilotId[]).map((id) => {
     const seat = measured[id] as unknown as Omit<PilotSeat, "recline">;
     return [id, { ...seat, ...POSTURE[id], eye: POSTURE[id].eye ?? seat.eye }];
   }),
-) as Record<AircraftId, PilotSeat>;
+) as Record<SharedPilotId, PilotSeat>;
 
 const PEDAL_TRAVEL = 0.035;
 // Leaning moves the neck forward; from the seat it has to stay behind the camera.
@@ -117,7 +120,7 @@ function seatViewOf(mesh: T.SkinnedMesh) {
 /** The pilot's palm target for one hand, in the aircraft group, mirroring cockpitDriver's control motion. */
 export function gripTarget(id: AircraftId, grip: Grip, c: PilotControls, out = new T.Vector3()) {
   const spec = cockpitSpecs[id];
-  const pitch = c.pitch * (spec?.stick.pitch ?? 0), roll = c.roll * (spec?.stick.roll ?? 0);
+  const pitch = c.pitch * (spec?.stick.pitch ?? (id === "tomcat" ? 0.19 : 0)), roll = c.roll * (spec?.stick.roll ?? (id === "tomcat" ? -0.19 : 0));
   const turn = (axis: T.Vector3, angle: number) => new T.Quaternion().setFromAxisAngle(axis, angle);
   if (grip.kind === "stick") {
     const q = new T.Quaternion(...grip.rest).multiply(turn(ACROSS, pitch)).multiply(turn(AFT, roll));
@@ -129,6 +132,7 @@ export function gripTarget(id: AircraftId, grip: Grip, c: PilotControls, out = n
   }
   if (grip.kind === "throttle") {
     out.set(...grip.at);
+    if (id === "tomcat") out.z -= -0.065 + c.power * 0.16;
     if (spec) out.z -= spec.throttle.idle + c.power * spec.throttle.travel;
     return out;
   }
@@ -150,7 +154,7 @@ export class Pilot {
   readonly ready: Promise<void>;
   private eyeLocal = new T.Vector3();
   private eye = new T.Vector3();
-  constructor(aircraft: T.Object3D, readonly id: AircraftId, model: Promise<{ scene: T.Object3D }> = loadPilot()) {
+  constructor(aircraft: T.Object3D, readonly id: SharedPilotId, model: Promise<{ scene: T.Object3D }> = loadPilot()) {
     this.seat = pilotSeats[id];
     this.root.name = "Pilot";
     aircraft.add(this.root);

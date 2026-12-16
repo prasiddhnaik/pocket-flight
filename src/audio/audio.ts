@@ -85,6 +85,45 @@ export class FlightAudio {
     }
     return this.enabled;
   }
+  wireCatch() {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2.2, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let rumble = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / ctx.sampleRate;
+      rumble += (Math.random() * 2 - 1 - rumble) * .12;
+      const snap = Math.exp(-t * 16) * (.23 * Math.sin(612 * t) + .1 * Math.sin(1513 * t));
+      const reel = Math.sin(2 * Math.PI * (180 * t - 34 * t * t));
+      data[i] = snap + (.37 * rumble + .035 * reel) * Math.min(1, t * 25) * (1 - t / 2.2) ** 2;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.master);
+    source.onended = () => source.disconnect();
+    source.start();
+  }
+  catapult() {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2.6, ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    let rumble = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / ctx.sampleRate;
+      const noise = Math.random() * 2 - 1;
+      rumble += (noise - rumble) * 0.055;
+      const clunk = Math.sin(2 * Math.PI * 68 * t) * Math.exp(-t * 19);
+      const hiss = Math.min(1, t * 8) * Math.exp(-t * 1.5);
+      samples[i] = .23 * clunk + (.48 * rumble + .048 * noise) * hiss;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.master);
+    source.onended = () => source.disconnect();
+    source.start();
+  }
   cannonBurst() {
     if (!this.enabled || !this.context || !this.master) return;
     const ctx = this.context;

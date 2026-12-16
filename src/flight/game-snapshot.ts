@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { AircraftId, AircraftModel } from "../aircraft/aircraft";
 import type { FlightAudio } from "../audio/audio";
+import { nimitz, onDeck } from "../world/nimitz-layout";
 import { runways } from "../world/terrain";
 import { ISLAND_FLIGHT_MODEL } from "./flight-envelope";
 import type { FlightVfx } from "./flight-vfx";
@@ -46,7 +47,37 @@ export type ObjectiveInput = {
 export function objectiveText(o: ObjectiveInput) {
   const { mission, physics: p } = o;
   if (o.mode === "menu") return "A little escape awaits.";
+  if (p.aircraftId === "tomcat" && !p.carrierLaunch && !p.crashed) {
+    const hook = p.recovery;
+    if (hook.caught) return hook.stopped
+      ? `Wire ${hook.wire!.index + 1} · Stopped · H to release`
+      : `Wire ${hook.wire!.index + 1} caught · Slowing down`;
+    const taxi = p.carrierTaxi;
+    if (taxi) {
+      if (taxi.ahead < 0) return "Catapult behind you · A/D to turn";
+      if (p.throttle < 0.02) return "Hold Shift to taxi to the catapult";
+      return taxi.liningUp ? "Lining up with the shuttle · B to brake" : "Taxi to the bow · A/D steer · B brake";
+    }
+    if (hook.missed) return "Missed the wires · Go around";
+    if (p.grounded && onDeck(p.position.x, p.position.z))
+      return hook.wire ? "Wire returning" : "On deck · USS Nimitz";
+    const approach = p.position.z - nimitz.z;
+    if (approach > 90 && approach < 1000 && Math.abs(p.position.x - nimitz.x) < 220 && p.velocity.z < -5 && p.position.y < 140) {
+      if (!hook.down) return "Carrier approach · H to lower hook";
+      if (p.gearPosition < 0.98) {
+        if (p.gearCommand) return "Gear lowering";
+        return p.automaticConfiguration ? "Slow down for gear" : "Press G to lower gear";
+      }
+      return "Line up with the angled deck";
+    }
+  }
   if (mission.id === "free") return "The islands are yours. Go explore.";
+  if (p.awaitingThrottleRelease) return "Catapult connected · Release Shift";
+  if (p.carrierLaunch === "held")
+    return p.throttle < .98 ? "Hold Shift to launch at full power" : p.enginePower < .9
+      ? "Engines spooling up…" : "Release brakes to launch";
+  if (p.carrierLaunch === "stroke") return "Catapult launch · Wings level";
+  if (p.carrierLaunch === "climb") return "Gently raise the nose · ↓ or S";
   if (mission.id === "combat")
     return `Weapons sandbox ·${o.hasGun ? " J gun ·" : ""} K rocket · L missile · land to rearm`;
   if (!o.airborne)
@@ -61,7 +92,7 @@ export function objectiveText(o: ObjectiveInput) {
 
 export function flightHint(p: FlightPhysics, aircraft: AircraftId) {
   if (p.engineOut)
-    return aircraft === "heron"
+    return aircraft === "tomcat" ? "Engine out · Glide at 110–130 knots" : aircraft === "heron"
       ? "Engine out · maintain 85–95 knots"
       : p.jet
         ? "Engine out · maintain 75–90 knots"
@@ -97,6 +128,11 @@ export function diagnostics(o: DiagnosticsInput) {
     velocity: p.velocity.toArray(),
     speed: p.airspeed,
     grounded: p.grounded,
+    carrierLaunch: p.carrierLaunch,
+    carrierTaxi: p.carrierTaxi,
+    awaitingThrottleRelease: p.awaitingThrottleRelease,
+    hookAngle: p.recovery.angle,
+    caughtWire: p.recovery.caught ? p.recovery.wire!.index + 1 : null,
     crashed: p.crashed,
     health: p.health,
     ring: o.ringIndex,

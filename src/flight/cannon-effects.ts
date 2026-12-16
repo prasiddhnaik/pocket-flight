@@ -22,6 +22,10 @@ export class CannonEffects {
   private reticle = document.createElement("div");
   private targetsHit = 0;
   private customMuzzle: T.Vector3 | null = null;
+  private flashAnchor?: T.Object3D;
+  private pendingFlash = 0;
+  private readonly smokeOrigin = new T.Vector3();
+  private readonly flashDirection = new T.Vector3();
 
   constructor(container: HTMLElement, private readonly surfaceHeight?: (x: number, z: number) => number) {
     this.group.add(this.projectiles.group, this.discharge.group);
@@ -34,8 +38,10 @@ export class CannonEffects {
     container.append(this.hud, this.reticle);
   }
 
-  reset(physics: CannonAircraft, practiceTargets = true) {
+  reset(physics: CannonAircraft, practiceTargets = true, flashAnchor?: T.Object3D) {
     this.firing = false;
+    this.flashAnchor = flashAnchor;
+    this.pendingFlash = 0;
     this.customMuzzle = null;
     this.simulation.reset();
     this.targetsHit = 0;
@@ -57,14 +63,21 @@ export class CannonEffects {
       this.group.add(mesh);
       return { id: `practice-${i}`, position, radius: 4.5, mesh, health: 3, respawn: 0, flash: 0 };
     }) : [];
-    this.discharge.reset();
+    this.discharge.reset(!!flashAnchor);
     this.projectiles.update([]);
     for (const impact of this.impacts) { impact.life = 0; impact.mesh.visible = false; }
   }
 
   suspend() { this.firing = false; this.simulation.suspend(); this.discharge.suspend(); }
 
-  step(dt: number, physics: CannonAircraft, firing: boolean, externalTargets?: readonly CannonTarget[], muzzle?: T.Vector3) {
+  // Keep a tap that starts and ends between two replay samples.
+  takeFlash() {
+    const seed = this.pendingFlash;
+    this.pendingFlash = 0;
+    return seed;
+  }
+
+  step(dt: number, physics: CannonAircraft, firing: boolean, externalTargets?: readonly CannonTarget[], muzzle?: T.Vector3, bodyDrop = 0) {
     this.customMuzzle = muzzle?.clone() ?? null;
     this.velocity.copy(muzzle ? physics.angularVelocity.clone().cross(muzzle).applyQuaternion(physics.quaternion).add(physics.velocity) : muzzleVelocity(physics.velocity, physics.angularVelocity, physics.quaternion));
     this.wind.copy(physics.wind);
@@ -85,7 +98,22 @@ export class CannonEffects {
     if (muzzle) pose.origin.copy(muzzle).applyQuaternion(physics.quaternion).add(physics.position);
     const result = this.simulation.step(dt, { ...pose, firing, velocity: this.velocity }, externalTargets ?? this.targets.filter(target => target.health > 0), { wind: this.wind, surfaceHeight: this.surfaceHeight });
     if (dt > 0) this.firing = firing && (this.simulation.ammunition > 0 || result.fired > 0);
-    this.discharge.step(dt, result.fired, this.simulation.shots, pose.origin, pose.direction, this.velocity, this.wind);
+    // The GLB provides a separate art pivot in aircraft coordinates. Smoke
+    // stays in world space once emitted. Gameplay keeps its original pose.
+    const anchor = this.flashAnchor;
+    if (anchor) {
+      if (result.fired) this.pendingFlash = this.simulation.shots;
+      this.smokeOrigin.copy(anchor.position);
+      this.smokeOrigin.y -= bodyDrop;
+      this.smokeOrigin.applyQuaternion(physics.quaternion).add(physics.position);
+      this.flashDirection.set(0, 0, -1).applyQuaternion(anchor.quaternion).applyQuaternion(physics.quaternion);
+    }
+    this.discharge.step(
+      dt, result.fired, this.simulation.shots,
+      anchor ? this.smokeOrigin : pose.origin,
+      anchor ? this.flashDirection : pose.direction,
+      this.velocity, this.wind,
+    );
     for (const hit of result.hits) {
       const target = this.targets.find(t => t.id === hit.target);
       if (!target || target.health <= 0) continue;
@@ -100,7 +128,7 @@ export class CannonEffects {
     return result;
   }
 
-  render(visible: boolean, camera: T.Camera, aircraft: T.Object3D, showReticle = true, showStatus = true) {
+  render(visible: boolean, camera: T.Camera, aircraft: T.Object3D, showReticle = true, showStatus = true, cockpit = false) {
     this.group.visible = visible;
     this.hud.style.display = this.reticle.style.display = visible ? "block" : "none";
     if (!visible) return;
@@ -112,7 +140,11 @@ export class CannonEffects {
     // interpolated transform as the visible aircraft and its gun port.
     const pose = cannonPose(aircraft.getWorldPosition(new T.Vector3()), aircraft.getWorldQuaternion(new T.Quaternion()));
     if (this.customMuzzle) pose.origin.copy(this.customMuzzle).applyQuaternion(aircraft.getWorldQuaternion(new T.Quaternion())).add(aircraft.getWorldPosition(new T.Vector3()));
-    this.discharge.render(camera, pose.origin, pose.direction);
+    if (this.flashAnchor) {
+      this.flashAnchor.getWorldPosition(this.smokeOrigin);
+      this.flashAnchor.getWorldDirection(this.flashDirection).negate();
+      this.discharge.render(camera, this.smokeOrigin, this.flashDirection, cockpit ? aircraft.quaternion : undefined);
+    } else this.discharge.render(camera, pose.origin, pose.direction);
     if (!showReticle) { this.reticle.style.display = "none"; return; }
     const aim = pose.origin.clone(), velocity = pose.direction.clone().multiplyScalar(1030).add(this.velocity);
     for (let i = 0; i < 180 && aim.clone().sub(pose.origin).dot(pose.direction) < 500; i++) {

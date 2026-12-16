@@ -13,10 +13,13 @@ export function previewCapabilities(id: AircraftId) {
   return {
     propeller: isPropellerAircraft(id),
     gear: !isPropellerAircraft(id),
-    flaps: id !== "finch",
+    flaps: id !== "finch" && id !== "tomcat",
+    sweep: id === "tomcat",
+    tomcatDetail: id === "tomcat",
     canopy: id === "peregrine" || id === "stormbird" || id === "f15c",
-    burner: id === "peregrine" || id === "stormbird" || id === "f15c",
-    cannon: id === "f15c",
+    burner: id === "tomcat" || id === "peregrine" || id === "stormbird" || id === "f15c",
+    nozzles: id === "f15c",
+    cannon: id === "f15c" || id === "tomcat",
     fuelSystem: id === "f15c",
     airbrake: id === "f15c",
     paint: id === "finch",
@@ -29,6 +32,7 @@ export const initialPreviewSettings = () => ({
   pitch: 0,
   yaw: 0,
   flaps: 0,
+  sweep: 0,
   gear: true,
   canopy: false,
   burner: true,
@@ -38,7 +42,7 @@ export const initialPreviewSettings = () => ({
   fuelLevel: 1,
 });
 export type PreviewSettings = ReturnType<typeof initialPreviewSettings>;
-export type PreviewRange = "power" | "roll" | "pitch" | "yaw" | "flaps" | "fuelLevel";
+export type PreviewRange = "power" | "roll" | "pitch" | "yaw" | "flaps" | "sweep" | "fuelLevel";
 export type PreviewToggle = "gear" | "canopy" | "burner" | "airbrake" | "fuelSystem";
 export type PreviewConfiguration = "parked" | "clean" | "landing" | "inspect";
 
@@ -49,6 +53,7 @@ export function previewConfiguration(
   const capabilities = previewCapabilities(id);
   return {
     ...initialPreviewSettings(),
+    sweep: capabilities.sweep && configuration === "clean" ? 1 : 0,
     gear: !capabilities.gear || configuration !== "clean",
     flaps:
       capabilities.flaps &&
@@ -68,7 +73,7 @@ export function setPreviewRange(
 ) {
   if (
     !Number.isFinite(value) ||
-    (key === "flaps" && !previewCapabilities(id).flaps)
+    ((key === "flaps" || key === "sweep") && !previewCapabilities(id)[key])
   )
     return;
   state[key] = Math.max(
@@ -111,6 +116,7 @@ export function updateAircraftPreview(
     aircraft.effects.update(dt, {
       ...initialJetInput(),
       throttle: state.power,
+      sweep: capabilities.sweep ? state.sweep : undefined,
       roll: state.roll,
       pitch: state.pitch,
       yaw: state.yaw,

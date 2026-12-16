@@ -2,6 +2,8 @@ import type { AircraftId } from "../aircraft/aircraft";
 import type { FinchVariant } from "../aircraft/finch/attack";
 
 export const aircraftNames: Record<AircraftId, string> = {
+  tern: "Tern 27",
+  tomcat: "F-14A Tomcat",
   f15c: "F-15C Eagle",
   heron: "Heron",
   finch: "The Finch",

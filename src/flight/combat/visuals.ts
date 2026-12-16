@@ -18,6 +18,7 @@ export class CombatVisuals {
   private char = new T.MeshStandardMaterial({ color: "#14110e", roughness: 1 });
   private finGeometry = new T.BoxGeometry(0.34, 0.015, 0.22);
   private mounts: T.Group[] = [];
+  private podFills = new Map<number, T.Object3D[]>();
   private body = new T.CylinderGeometry(0.09, 0.09, 1.5, 10);
   private nose = new T.ConeGeometry(0.09, 0.3, 10);
   private pod = new T.CylinderGeometry(0.17, 0.17, 1.6, 12);
@@ -66,16 +67,39 @@ export class CombatVisuals {
     });
     this.targetVisuals = simulation.targets.map((target) => this.targetVisual(target));
     this.group.add(this.explosions.group);
-    this.mounts = simulation.stations.map((station) => {
+    this.mounts = simulation.stations.map((station, index) => {
       const group = new T.Group();
       group.name = `Combat_store_${station.hardpoint.id}`;
       group.position.fromArray(this.mountPoint(station.hardpoint.id, station.hardpoint.position));
       if (keepStores.includes(station.store)) return group;
       if (stores[station.store].kind === "rocket") {
-        const pod = new T.Mesh(this.pod, this.podPaint);
-        pod.rotation.x = Math.PI / 2;
-        group.add(pod);
-      } else group.add(this.weapon(false));
+        const alternate = aircraft.getObjectByName("Pod_" + station.hardpoint.id);
+        if (alternate) {
+          const pod = alternate.clone();
+          pod.visible = true;
+          // Preserve the recorded mount pivot. The alternate art is posed in
+          // the aircraft frame and owns its own mirrored scale.
+          pod.position.sub(group.position);
+          this.podFills.set(index, pod.getObjectsByProperty("name", "Pod fill"));
+          group.add(pod);
+        } else {
+          const pod = new T.Mesh(this.pod, this.podPaint);
+          pod.rotation.x = Math.PI / 2;
+          group.add(pod);
+        }
+      } else {
+        // Reuse a matching model without moving the original. Live flight and
+        // replay can both own a mount, each with independent visibility.
+        const model = this.hidden.find(
+          ({ node }) => node.name === station.hardpoint.id && node.userData.storeLoad === station.store,
+        )?.node;
+        if (model instanceof T.Mesh) {
+          const display = new T.Mesh(model.geometry, model.material);
+          display.scale.copy(model.scale);
+          display.castShadow = display.receiveShadow = true;
+          group.add(display);
+        } else group.add(this.weapon(false));
+      }
       this.mounted.add(group);
       return group;
     });
@@ -164,6 +188,9 @@ export class CombatVisuals {
     }
     this.mounts.forEach((mesh, index) => {
       const station = this.simulation.stations[index];
+      this.podFills.get(index)?.forEach((fill, i) => {
+        fill.visible = i < station.remaining;
+      });
       mesh.visible =
         station.remaining > 0 || stores[station.store].kind === "rocket";
     });

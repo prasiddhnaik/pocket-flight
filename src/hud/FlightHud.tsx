@@ -112,10 +112,17 @@ export function FlightHud({
   const climbFpm = s.verticalSpeed * 196.8504;
   const damaged = Object.entries(s.damage).filter(([, d]) => d > 0.1);
   const gearState = s.gearPosition > 0.995 ? "down" : s.gearPosition < 0.005 ? "up" : "moving";
+  const taxi = s.carrierTaxi;
+  const deckStatus = taxi
+    ? `BOW CATAPULT · ${Math.round(Math.hypot(taxi.across, taxi.ahead))} M · ${Math.round(taxi.speed * 1.94384)} KT`
+    : s.carrierLaunch
+    ? `CVN-68 · ${s.camera === "chase" ? "C FOR COCKPIT" : "BOW CATAPULT"}`
+    : s.tomcat?.wire ? "CVN-68 · ARRESTED LANDING"
+      : s.tomcat?.hook === "down" ? "TAILHOOK DOWN" : null;
   const flightWarning = s.stall || s.hint.startsWith("Engine out");
 
   return (
-    <div className={`holo-hud ${boot !== "off" ? "booting" : ""} ${s.camera === "cockpit" && cockpitSpecs[aircraftId] ? "hud-in-cockpit" : ""}`}>
+    <div className={`holo-hud ${boot !== "off" ? "booting" : ""} ${s.camera === "cockpit" && (cockpitSpecs[aircraftId] || aircraftId === "tomcat") ? "hud-in-cockpit" : ""}`}>
       <WarningBanner warning={warnings[0] ?? null} />
 
       <CompassRose heading={s.heading} />
@@ -128,7 +135,7 @@ export function FlightHud({
             <i key={i} className={i < s.ring ? "done" : i === s.ring ? "next" : ""} />
           ))}
           <span>
-            {s.totalRings > 0 ? `${s.ring}/${s.totalRings}` : mission.id === "free" ? "FREE FLIGHT" : mission.id === "combat" ? "FREE RANGE" : "LANDING MISSION"}
+            {deckStatus ?? (s.totalRings > 0 ? `${s.ring}/${s.totalRings}` : mission.id === "free" ? "FREE FLIGHT" : mission.id === "combat" ? "FREE RANGE" : "LANDING MISSION")}
           </span>
         </div>
       </header>
@@ -167,7 +174,7 @@ export function FlightHud({
         >
           <span className="target-diamond">{s.target.visible ? "" : <Navigation size={17} />}</span>
           <span>
-            {s.ring < s.totalRings ? String(s.ring + 1).padStart(2, "0") : mission.land}{" "}
+            {taxi ? "CAT" : s.ring < s.totalRings ? String(s.ring + 1).padStart(2, "0") : mission.land}{" "}
             <b>{s.target.distance > 1000 ? `${(s.target.distance / 1000).toFixed(1)} km` : `${Math.round(s.target.distance)} m`}</b>
           </span>
         </div>
@@ -182,7 +189,7 @@ export function FlightHud({
 
       <section className="hud-cluster hud-left" aria-label="Flight instruments">
         <div className="hud-status">
-          {aircraftNames[aircraftId].toUpperCase()} <b className={s.grounded ? "ground" : ""}>· {s.grounded ? "ON RUNWAY" : "AIRBORNE"}</b>
+          {aircraftNames[aircraftId].toUpperCase()} <b className={s.grounded ? "ground" : ""}>· {s.grounded ? (s.onDeck ? "ON DECK" : "ON RUNWAY") : "AIRBORNE"}</b>
         </div>
         {s.health < 97 && (
           <div className="hud-damage hud-glass">
@@ -233,15 +240,49 @@ export function FlightHud({
 
       <section className="hud-cluster hud-right" aria-label="Configuration and vertical speed">
         {jet && (
-          <div className={`hud-gear hud-glass ${gearState}`} role="img" aria-label={`Landing gear ${gearState}`}>
-            <i />
-            <i />
-            <i />
-            <span className="hud-label">GEAR</span>
-            <b>{s.automaticConfiguration ? "AUTO" : "MAN"}</b>
+          <div className="hud-configuration">
+            {s.tomcat && !s.carrierLaunch && s.mode === "playing" && (
+              <button
+                className="hud-hook hud-glass"
+                type="button"
+                aria-label="Toggle tailhook"
+                aria-pressed={s.tomcat.hook === "down" || s.tomcat.hook === "lowering"}
+                disabled={!!s.tomcat.wire && !s.tomcat.stopped}
+                onClick={() => game?.toggleHook()}
+              >
+                <kbd>H</kbd>
+                {s.tomcat.wire ? (s.tomcat.stopped ? "RELEASE" : `WIRE ${s.tomcat.wire}`) : `HOOK ${s.tomcat.hook.toUpperCase()}`}
+              </button>
+            )}
+            <div className={`hud-gear hud-glass ${gearState}`} role="img" aria-label={`Landing gear ${gearState}`}>
+              <i />
+              <i />
+              <i />
+              <span className="hud-label">GEAR</span>
+              <b>{s.automaticConfiguration ? "AUTO" : "MAN"}</b>
+            </div>
           </div>
         )}
-        {s.speedBrake > 0.05 && <div className="hud-speed-brake hud-glass">SPEED BRAKE</div>}
+        {s.tern && s.mode === "playing" && (
+          <div className="hud-tern hud-glass" role="group" aria-label="Tern 27 animations">
+            <span aria-live="polite">{s.tern.next ?? (s.tern.busy ? "PLAYING" : "EMPTY")} · {s.tern.remaining}/4</span>
+            <button disabled={s.grounded || (!s.tern.next && s.tern.busy)} onClick={() => game?.playTern(false)}>
+              <kbd>L</kbd>{s.tern.next || s.tern.busy ? "Fire" : "Reset"}
+            </button>
+            <button disabled={s.grounded || s.tern.busy} onClick={() => game?.playTern(true)}>
+              <kbd>V</kbd>Sequence
+            </button>
+            <button disabled={s.grounded && s.camera !== "wing"} aria-pressed={s.camera === "wing"} onClick={() => game?.toggleWingView()}>
+              <Camera size={13}/>Wing
+            </button>
+          </div>
+        )}
+        {s.tomcat && (
+          <div className="hud-sweep hud-glass">
+            SWEEP {Math.round(s.tomcat.sweep)}° · {s.tomcat.load.toFixed(1)} G{s.tomcat.burner && " · AB"}{s.speedBrake > 0.05 && " · SPEED BRAKE"}
+          </div>
+        )}
+        {!s.tomcat && s.speedBrake > 0.05 && <div className="hud-speed-brake hud-glass">SPEED BRAKE</div>}
         <div className="hud-row">
           <div className="hud-slots">
             {aircraftId !== "finch" && <SlotGauge label="FLAPS" position={s.flapPosition} readout={`${Math.round(s.flapPosition * 100)}%`} />}
@@ -257,7 +298,7 @@ export function FlightHud({
         </div>
       </section>
 
-      {(flightWarning || (s.grounded && s.time < 18)) && (
+      {(flightWarning || (s.grounded && !s.onDeck && s.time < 18 && !(s.tomcat && s.camera === "cockpit"))) && (
         <div className="flight-center-bottom">
           <div className={`flight-hint ${flightWarning ? "warning" : ""}`}>
             {s.grounded && !flightWarning

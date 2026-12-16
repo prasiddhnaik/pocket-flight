@@ -106,6 +106,41 @@ canvas {
   display: block;
   touch-action: none;
 }
+.viewer-stage:has([data-capability="tomcatDetail"][aria-pressed="true"], .detail-option:not([hidden])) .viewer-heading {
+  background: radial-gradient(ellipse at top left, #eef4fff5 24%, #eef4ffd9 45%, transparent 71%);
+  padding: 20px 150px 70px 26px;
+}
+.viewer-stage:has([data-capability="tomcatDetail"][aria-pressed="true"], .detail-option:not([hidden])) h1 {
+  font-size: clamp(22px, 3.2vw, 40px);
+}
+.detail-option {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--blue-100);
+  border: 1px solid var(--blue-300);
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.detail-option input {
+  margin: 0;
+}
+#spin-preview {
+  top: 60px;
+  justify-content: center;
+  min-width: 126px;
+  font-weight: 600;
+}
+#spin-preview[aria-pressed="true"] {
+  color: #fff;
+  background: var(--blue-800);
+}
 .camera-views {
   display: flex;
   flex-wrap: wrap;
@@ -317,7 +352,8 @@ fieldset:disabled {
   font-size: 11px;
   margin-top: 10px;
 }
-#gun {
+#gun,
+#spin-preview {
   touch-action: none;
   user-select: none;
 }
@@ -352,6 +388,13 @@ fieldset:disabled {
   }
   .viewer-heading {
     padding: 22px 20px 0;
+  }
+  .camera-views {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .camera-views button {
+    padding-inline: 8px;
   }
   h1 {
     font-size: 40px;

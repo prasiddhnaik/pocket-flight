@@ -1,3 +1,4 @@
+import { nimitz, onDeck } from "./nimitz-layout";
 import { rangeLayout, rangeMaximum, rangeSurface, rangeWorld, RANGE_NAME } from "./range-island";
 
 export const WORLD_SIZE = 2800;
@@ -151,7 +152,7 @@ export function terrainHeight(x: number, z: number) {
   return Math.max(-40, h);
 }
 export function groundAt(x: number, z: number) {
-  const runway = runways.find((r) => {
+  const runway = onDeck(x, z) ? nimitz : runways.find((r) => {
     const p = runwayLocal(x, z, r);
     return Math.abs(p.x) < r.width / 2 && Math.abs(p.z) < r.length / 2;
   });
@@ -160,13 +161,14 @@ export function groundAt(x: number, z: number) {
     runway,
     // The analytic surface is expensive; most callers only need the height.
     get water() {
-      return terrainHeight(x, z) < 0.25;
+      return runway !== nimitz && terrainHeight(x, z) < 0.25;
     },
   };
 }
 
 // Same rendered surface, without the extra water query needed by wheel VFX.
 export function groundHeight(x: number, z: number) {
+  if (onDeck(x, z)) return nimitz.y;
   let height = Math.max(0, terrainSurfaceHeight(x, z));
   for (const r of runways) {
     const p = runwayLocal(x, z, r);
@@ -224,7 +226,7 @@ function vertexHeight(ix: number, iz: number) {
   return terrainVertices[index];
 }
 const pavementCeiling = Math.max(
-  0,
+  nimitz.y,
   ...runways.map(
     (r) => r.y + Math.max(APRON_PAVEMENT_HEIGHT, RUNWAY_PAVEMENT_HEIGHT),
   ),

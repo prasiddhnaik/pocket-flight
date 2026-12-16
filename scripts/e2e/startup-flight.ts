@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 
-const choices = ["finch", "finch-attack", "peregrine", "aurelia", "stormbird", "heron", "f15c"] as const;
+const choices = ["finch", "finch-attack", "peregrine", "aurelia", "stormbird", "heron", "f15c", "tomcat", "tern"] as const;
 type Choice = typeof choices[number];
 type Sample = { t: number; y: number; speed: number; stall: number; roll: number; mode: string; finite: boolean };
 type Result = { choice: Choice; ok: boolean; failures: string[]; errors: string[]; seconds: number; frames: number; samples: number; phases: Record<string, number> };

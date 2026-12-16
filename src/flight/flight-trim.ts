@@ -1,3 +1,4 @@
+import { targetSweep } from "../aircraft/tomcat/mechanisms";
 import { Euler, Quaternion, Vector3 } from "three";
 import type { AircraftDesign } from "../aircraft/aircraft-design";
 import { massProperties } from "../aircraft/aircraft-design";
@@ -16,7 +17,8 @@ export function solveTrim(
     throw new RangeError("Trim speed must be positive.");
   const velocity = new Vector3(0, 0, -speed),
     zero = new Vector3();
-  const config = { gear, flap, wingDamage: 0, gearDamage: 0 };
+  const sweep = design.id === "tomcat" ? targetSweep(speed, gear) : 0;
+  const config = { gear, flap, sweep, wingDamage: 0, gearDamage: 0 };
   const evaluate = (alpha: number) => {
     const q = new Quaternion().setFromEuler(new Euler(alpha, 0, 0, "YXZ"));
     const a = aircraftAerodynamics(

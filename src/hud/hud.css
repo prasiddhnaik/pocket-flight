@@ -303,6 +303,22 @@
 .holo-hud .hud-landing-cue { padding: 5px 12px; border-radius: 999px; color: var(--hud-amber); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; }
 .holo-hud .hud-landing-cue.on-speed { color: var(--hud-green); }
 .holo-hud .hud-landing-cue.slow { color: var(--hud-red); }
+.holo-hud .hud-configuration { display: flex; align-items: center; gap: 8px; }
+.holo-hud .hud-hook {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 999px;
+  color: var(--hud-cyan-soft);
+  font: 600 12px "Oxanium", sans-serif;
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+.holo-hud .hud-hook kbd { padding: 2px 5px; border: 1px solid currentColor; border-radius: 5px; }
+.holo-hud .hud-hook[aria-pressed="true"] { color: var(--hud-green); }
+.holo-hud .hud-hook:hover, .holo-hud .hud-hook:focus-visible { border-color: currentColor; }
+.holo-hud .hud-sweep,
 .holo-hud .hud-speed-brake { padding: 5px 12px; border-radius: 999px; color: var(--hud-amber); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; }
 .holo-hud .hud-gear { display: flex; align-items: center; gap: 9px; padding: 6px 14px; border-radius: 999px; font-size: 11px; }
 .holo-hud .hud-gear i { width: 10px; height: 10px; border-radius: 50%; background: rgba(155, 178, 255, 0.15); transition: background 0.2s; }
@@ -448,4 +464,52 @@
   .holo-hud .hud-right { right: 10px; }
   .holo-hud .hud-status { font-size: 10px; }
   .holo-hud .hud-readout { font-size: 15px; }
+}
+
+.holo-hud .hud-tern {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+  gap: 5px;
+  padding: 5px 7px;
+  font: 600 11px "Oxanium", sans-serif;
+  color: var(--hud-cyan-soft);
+}
+.holo-hud .hud-tern span { padding: 0 6px; font-variant-numeric: tabular-nums; }
+.holo-hud .hud-tern button {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  gap: 5px;
+  font: inherit;
+  padding: 6px 7px;
+  border: 1px solid var(--hud-rim);
+  border-radius: 7px;
+  background: #0a193778;
+}
+.holo-hud .hud-tern button:is(:hover,:focus-visible):enabled { border-color: currentColor; }
+.holo-hud .hud-tern button[aria-pressed="true"] { color: var(--hud-green); }
+.holo-hud .hud-tern button:disabled { opacity: .5; }
+.holo-hud .hud-tern kbd { color: var(--hud-amber); font: inherit; padding: 0; min-width: 0; border: 0; background: none; }
+
+/* Give the Tern controls their own row clear of the flight instruments. */
+@media (max-width: 540px) {
+  .holo-hud .hud-tern { order: 1; justify-content: center; width: calc(100vw - 20px); }
+  .holo-hud .hud-tern button { min-height: 34px; }
+  .holo-hud .hud-tern kbd { display: none; }
+  .holo-hud:has(.hud-tern) .hud-left { bottom: 68px; }
+  .app.in-flight:has(.hud-tern) .toast { top: 140px; max-width: calc(100vw - 220px); }
+  .app.in-flight:has(.hud-tern) .toast-icon { display: none; }
+}
+@media (min-width: 541px) and (max-height: 510px) {
+  .holo-hud:has(.hud-tern) { --dial-lg: 100px; --dial-sm: 62px; --compass: 80px; }
+  .holo-hud:has(.hud-tern) :is(.hud-map, .hud-wind, .hud-objective .hud-label) { display: none; }
+  .holo-hud:has(.hud-tern) .hud-objective { top: 10px; left: 120px; width: min(40vw, 100vw - 350px); transform: none; padding: 5px 10px; }
+  .holo-hud:has(.hud-tern) .hud-objective h3 { font-size: 12px; }
+  .holo-hud .hud-tern { width: 182px; justify-content: center; flex-wrap: wrap; gap: 4px; }
+  .holo-hud .hud-tern span { width: 100%; text-align: center; }
+  .holo-hud .hud-tern button { padding: 6px 5px; }
+  .holo-hud .hud-tern kbd { display: none; }
+  .app.in-flight:has(.hud-tern) .toast { top: 85px; max-width: min(50vw, 100vw - 410px); padding: 6px 10px; font-size: 10px; }
 }

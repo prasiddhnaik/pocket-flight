@@ -263,6 +263,18 @@ h2 {
   font-size: 12px;
   font-weight: 550;
 }
+.hero-buttons .range-launch {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding-block: 5px;
+}
+.range-launch small {
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  opacity: .82;
+}
 .hero-note {
   margin-top: 23px;
   display: flex;
@@ -2326,7 +2338,9 @@ button:disabled { cursor: not-allowed; }
   h1 { font-size: clamp(42px, 11vw, 57px); }
   .hero > p { font-size: 12px; }
   .launch-brief { font-size: 12px; margin-top: 16px; }
-  .hero-buttons { gap: 20px; margin-top: 15px; }
+  .hero-buttons { gap: 12px; margin-top: 15px; flex-wrap: wrap; }
+  .hero-buttons .primary { padding: 12px 14px; gap: 12px; }
+  .hero-buttons .text-button svg { display: none; }
   .quick-help { margin-top: 11px; }
   .departure-board { bottom: 35px; padding: 16px; }
   .departure-board p { font-size: 11px; }
@@ -2369,13 +2383,21 @@ button:disabled { cursor: not-allowed; }
   .panel-bottom { position: sticky; bottom: 0; background: var(--paper); }
   .panel-bottom .primary { font-size: 12px; }
 }
-@media (max-height: 730px) and (min-width: 541px) {
-  .hero { top: 17%; }
-  h1 { font-size: 56px; margin-top: 16px; }
+/* Keep the sandbox entry and controls link clear of the departure board. */
+@media (max-height: 960px) and (min-width: 541px) {
+  .hero { top: clamp(17%, 60% - 320px, 24%); }
+  .hero h1 { font-size: clamp(48px, 7.8vh, 70px); margin-top: 16px; }
   .hero > p { margin-top: 14px; }
   .launch-brief { margin-top: 12px; }
   .hero-buttons { margin-top: 12px; }
   .quick-help { margin-top: 8px; }
+}
+@media (max-height: 680px) and (min-width: 541px), (max-height: 630px) {
+  .hero > p { display: none; }
+}
+@media (max-width: 350px) {
+  .hero-buttons .primary svg, .jet-flight-note > span:first-of-type { display: none; }
+  .hero-buttons .primary { padding-inline: 10px; }
 }
 @media (max-height: 700px) and (max-width: 540px) {
   .hero { top: 95px; }
@@ -2394,7 +2416,7 @@ button:disabled { cursor: not-allowed; }
   .app { min-height: 0; }
   .header { top: 16px; }
   .hero { top: 85px; left: 5%; max-width: 52%; }
-  h1 { font-size: 40px; margin-top: 12px; }
+  .hero h1 { font-size: 40px; margin-top: 12px; }
   .hero > p, .menu-footer { display: none; }
   .launch-brief { margin-top: 14px; }
   .hero-buttons { margin-top: 14px; }
@@ -2448,3 +2470,13 @@ button:disabled { cursor: not-allowed; }
 button:focus-visible, a:focus-visible, [role="button"]:focus-visible { outline-color: var(--focus); }
 select, input { accent-color: var(--brand); }
 .loading { color: var(--ink); }
+
+.debut-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.debut-links button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-weight: 700; color: var(--brand); }
+.debut-links a { font-size: 11px; color: inherit; text-underline-offset: 3px; }
+.debut-film { width: min(94vw, 182vh, 1600px); margin: auto; padding: 0; overflow: hidden; border: 1px solid #ffffff30; border-radius: 14px; color: white; background: #080f19; }
+.debut-film::backdrop { background: #030919d9; backdrop-filter: blur(8px); }
+.debut-film header { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px 6px 22px; font-size: 13px; letter-spacing: 3px; }
+.debut-film button { display: grid; place-items: center; width: 36px; height: 36px; color: inherit; border-radius: 50%; }
+.debut-film button:hover { background: #ffffff20; }
+.debut-film video { display: block; width: 100%; aspect-ratio: 64 / 27; background: black; }

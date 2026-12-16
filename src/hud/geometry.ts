@@ -42,7 +42,7 @@ export function unwrapHeading(previous: number, heading: number) {
 export type Band = { from: number; to: number; tone: "green" | "amber" };
 export type AirspeedScale = { max: number; majorStep: number; minorStep: number; bands: Band[]; redline: number };
 
-const airspeedDialMax: Record<AircraftId, number> = { finch: 180, heron: 240, aurelia: 450, peregrine: 500, stormbird: 500, f15c: 500 };
+const airspeedDialMax: Record<AircraftId, number> = { finch: 180, heron: 240, aurelia: 450, peregrine: 500, stormbird: 500, f15c: 500, tomcat: 500, tern: 500 };
 
 export function airspeedScale(id: AircraftId): AirspeedScale {
   const max = airspeedDialMax[id];

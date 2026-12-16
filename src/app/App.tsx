@@ -1,9 +1,10 @@
 import { supportsCombat } from "../aircraft/weapons/combat-loadouts";
 import { AircraftPicker } from "./AircraftPicker";
-import { combatMission } from "../flight/missions";
+import { deckOutline, nimitz } from "../world/nimitz-layout";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Plane,
+  Ship,
   ArrowUpRight,
   ArrowRight,
   Wind,
@@ -43,7 +44,7 @@ import { PocketFlight } from "../flight/game";
 import { getMusicTrack, musicTracks } from "../audio/music-tracks";
 import type { MusicTrackId } from "../audio/music-tracks";
 import type { Snapshot } from "../flight/game";
-import { missions } from "../flight/missions";
+import { carrierLandingMission, carrierMission, combatMission, missions } from "../flight/missions";
 import type { Mission, FlightResult } from "../flight/missions";
 import type { AircraftId } from "../aircraft/aircraft";
 import { paints } from "../aircraft/aircraft";
@@ -64,6 +65,7 @@ const icons: Record<string, LucideIcon> = {
   wind: Wind,
   timer: Timer,
   flag: Flag,
+  ship: Ship,
 };
 const time = (s: number) =>
   `${Math.floor(s / 60)
@@ -202,6 +204,19 @@ function MiniMap({
       ctx.fillRect(-1.5, (-r.length / 2600) * 128, 3, (r.length / 2600) * 256);
       ctx.restore();
     }
+    if (sandbox) {
+      const x = convX(nimitz.x), z = convZ(nimitz.z);
+      ctx.beginPath();
+      for (const [dx,dz] of deckOutline) ctx.lineTo(x + dx * .12, z + dz * .1);
+      ctx.closePath();
+      ctx.fillStyle = "#273856";
+      ctx.fill();
+      ctx.strokeStyle = "#f6f2e6";
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 13px system-ui";
+      ctx.fillText("68", x + 9, z + 6);
+    }
     if (snapshot && snapshot.mode !== "menu") {
       ctx.save();
       ctx.translate(convX(snapshot.x), convZ(snapshot.z));
@@ -294,6 +309,7 @@ export default function App() {
   const mode = snapshot?.mode ?? "menu";
   const current = game.current?.mission ?? selected;
   const resumeAfterPanel = useRef(false);
+  const debut = useRef<HTMLDialogElement>(null);
   const choice = aircraftChoice(aircraftId, finchVariant);
   const aircraftName = choiceName(choice);
   // The A-2 has its own tactical schemes; the trainer keeps its liveries.
@@ -420,6 +436,8 @@ export default function App() {
       game.current.setPaint(next === "finch-attack" ? attackPaint : paint);
       setAircraftId(id);
       setFinchVariant(variant);
+      if (selected.id === "combat" && !supportsCombat(next)) setSelected(missions[0]);
+      else if (selected === carrierLandingMission && id !== "tomcat") setSelected(carrierMission);
       save("pocket-flight-aircraft", next);
     } catch {
       setToast("Aircraft could not load. Please try again.");
@@ -506,6 +524,27 @@ export default function App() {
     >
       <div className="viewport" ref={viewport} />
       <div className="vignette" />
+      {aircraftId === "tern" && mode === "menu" && (
+        <dialog
+          ref={debut}
+          className="debut-film"
+          aria-label="Tern 27 debut film"
+          onClose={(event) => {
+            const video = event.currentTarget.querySelector("video")!;
+            video.pause();
+            video.currentTime = 0;
+            game.current?.setSuspended(false);
+          }}
+        >
+          <header>
+            <b>TERN 27</b>
+            <button aria-label="Close film" onClick={() => debut.current?.close()}><X size={20} /></button>
+          </header>
+          <video controls playsInline preload="none" src="/media/tern-27-debut.mp4?v=airshow">
+            <track kind="captions" srcLang="en" label="English" src="/media/tern-27-debut.vtt?v=airshow" />
+          </video>
+        </dialog>
+      )}
       {studioOpen && game.current && (
         <Suspense
           fallback={
@@ -633,7 +672,7 @@ export default function App() {
               <em>scenic route.</em>
             </h1>
             <p>
-              A small plane. A sun-drenched island.
+              {aircraftId === "tomcat" ? "A Tomcat" : aircraftId === "tern" ? "A Tern 27" : "A small plane"}. A sun-drenched island.
               <br />
               And absolutely nowhere you have to be.
             </p>
@@ -643,7 +682,7 @@ export default function App() {
               </span>
               <span>
                 {aircraftName} ·{" "}
-                {selected.airStart ? "Start in the air" : "Runway departure"} ·{" "}
+                {selected === carrierLandingMission ? "Carrier approach" : selected.carrier ? "Deck launch" : selected.airStart ? "Start in the air" : "Runway departure"} ·{" "}
                 {selected.duration}
               </span>
             </div>
@@ -663,7 +702,15 @@ export default function App() {
               >
                 Free flight <ArrowRight size={17} />
               </button>
-              <button className="text-button" disabled={launchDisabled || !supportsCombat(choice)} onClick={() => fly(combatMission)}>Weapons sandbox</button>
+              <button
+                className="text-button range-launch"
+                aria-label="Weapons sandbox"
+                disabled={launchDisabled || !supportsCombat(choice)}
+                onClick={() => fly(carrierMission)}
+              >
+                Weapons sandbox
+                <small>USS Nimitz</small>
+              </button>
             </div>
             <button
               className="quick-help"
@@ -744,10 +791,14 @@ export default function App() {
                   <b>
                     {switchingAircraft
                       ? "Loading aircraft…"
-                      : aircraftId === "heron" ? "Utility turboprop" : "Twin-engine jet"}
+                      : aircraftId === "tern" ? "Single-engine jet" : aircraftId === "heron" ? "Utility turboprop" : "Twin-engine jet"}
                   </b>
                   <span>
-                    {aircraftId === "f15c"
+                    {aircraftId === "tern"
+                      ? "L · Single shot / V · Sequence / Wing camera"
+                      : aircraftId === "tomcat"
+                      ? "Automatic wing sweep · Tandem cockpit · Twin afterburners"
+                      : aircraftId === "f15c"
                       ? "Twin afterburners · CAD flight controls · Retractable gear"
                       : aircraftId === "heron"
                       ? "Single turbine · Four-blade propeller · Cargo pod"
@@ -757,6 +808,25 @@ export default function App() {
                         ? "Civilian jet · Animated systems"
                         : "Full throttle · Afterburners"}
                   </span>
+                  {aircraftId === "tern" && (
+                    <div className="debut-links">
+                      <button
+                        aria-haspopup="dialog"
+                        disabled={launchDisabled}
+                        onClick={() => {
+                          const dialog = debut.current!;
+                          dialog.showModal();
+                          game.current?.setSuspended(true);
+                          const video = dialog.querySelector("video")!;
+                          // Native controls remain available if the browser blocks play.
+                          void video.play().catch(() => video.focus());
+                        }}
+                      >
+                        <Play size={12} fill="currentColor" /> Watch debut · 1:40
+                      </button>
+                      <a href="/assets/tern-27-credits.txt" target="_blank" rel="noreferrer">Pilot credits ↗</a>
+                    </div>
+                  )}
                   <span>{aircraftId === "heron" ? automaticConfiguration ? "Fixed gear · Automatic flaps" : "Fixed gear · F cycles flaps" : automaticConfiguration ? "Automatic gear and flaps" : "Manual gear and flaps · G / F"}</span>
                 </div>
               )}
@@ -982,15 +1052,15 @@ export default function App() {
                 <h2>Where to?</h2>
                 <p>A few minutes. A fresh perspective.</p>
                 <div className="mission-list">
-                  {missions.map((m, i) => {
+                  {(aircraftId === "tomcat" ? [carrierMission, carrierLandingMission, combatMission, ...missions] : supportsCombat(choice) ? [carrierMission, combatMission, ...missions] : missions).map((m, i) => {
                     const Icon = icons[m.icon];
                     const medal = log
                       .filter((l) => l.success && l.mission === m.name)
                       .sort((a, b) => b.score - a.score)[0];
                     return (
                       <button
-                        key={m.id}
-                        className={`mission-option ${selected.id === m.id ? "selected" : ""}`}
+                        key={m.name}
+                        className={`mission-option ${selected === m ? "selected" : ""}`}
                         onClick={() => setSelected(m)}
                       >
                         <span className="mission-number">
@@ -1013,7 +1083,7 @@ export default function App() {
                           {m.duration}
                           <small>{m.difficulty}</small>
                         </span>
-                        {selected.id === m.id ? (
+                        {selected === m ? (
                           <Check size={17} />
                         ) : (
                           <ChevronRight size={17} />
@@ -1110,6 +1180,27 @@ export default function App() {
                       <kbd>Space</kbd>
                     </span>
                   </div>
+                  {aircraftId === "tern" && <div>
+                    <span><b>Single shot / full sequence</b><small>Use Wing for the close-up camera cuts. Press L to reset after all four animations finish.</small></span>
+                    <span><kbd>L</kbd><kbd>V</kbd></span>
+                  </div>}
+                  {aircraftId === "tomcat" && (
+                    <div>
+                      <span>
+                        <b>Weapons sandbox</b>
+                        <small>Weapons sandbox starts on USS Nimitz. Hold Shift for full throttle. For an island runway start, choose Weapons sandbox in the mission list. Use J for gun, K for rocket and L for missile, or tap the on-screen buttons.</small>
+                      </span>
+                      <span><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd></span>
+                    </div>
+                  )}
+                  {aircraftId === "tomcat" && <div>
+                    <span><b>Tailhook</b><small>Lower the hook for USS Nimitz. Once stopped, raise it to release the wire. Carrier landing practice starts with the hook down.</small></span>
+                    <span><kbd>H</kbd></span>
+                  </div>}
+                  {aircraftId === "tomcat" && <div>
+                    <span><b>Taxi and relaunch</b><small>Release the wire with H. Hold Shift to taxi, steer with A/D or let the nose wheel guide you. B stops the jet. Once connected, release Shift and hold it again to launch.</small></span>
+                    <span><kbd>Shift</kbd><kbd>A</kbd><kbd>D</kbd><kbd>B</kbd></span>
+                  </div>}
                   {aircraftId === "f15c" && <div>
                     <span><b>Fire cannon</b><small>Hold to fire. Ammunition resets when a flight starts.</small></span>
                     <span><kbd>J</kbd></span>

@@ -7,12 +7,14 @@ Use the names and angles below. You never need to read or write a bone's quatern
 
 ```sh
 bun run pilot:shot --pose salute,seated --view body,hand --out output/pilot.png
+bun run pilot:shot --outfit Tactical,Valkyrie,Redline,Fleet --pose locker --turn 0,90,180 --columns 3 --out output/locker.png
 bun run pilot:shot --outfit Jungle --pose '{"joints":{"forearm_R":{"bend":90}},"hands":{"R":"fist"}}'
 bun run pilot:check
 ```
 
-- `pilot:shot` draws a sheet with the game's own materials in a few seconds, without opening the game. Views: `body`, `head`, `chest`, `arm`, `legs`, `back`, `hand`, `gear`.
+- `pilot:shot` draws a sheet with the game's own materials in a few seconds, without opening the game. Views: `body`, `head`, `chest`, `arm`, `legs`, `back`, `hand`, `gear`, `holster`.
 - `--turn 0,90,180` adds views from further round, and `--outfit '{"figure":"woman"}'` draws the woman.
+- Use `--model output/trial.glb` to inspect a trial build with the current materials. Omit it to load the game asset.
 - `pilot:check` tests both figures, each with every size at either end. It fails on broken weights, uneven sides, a joint that turns the wrong way, a missed arm goal, or, in any named or strained pose, skin that tears, a sleeve that caves in or a strap that slides off the cloth. Run it after changing the model, the rig or a pose.
 
 ## Axes
@@ -35,7 +37,9 @@ pilot.pose({
 
 `pose()` starts from rest every time, so nothing builds up between calls. Named poses include `rest`, `stand`, `herStand`, `seated`, `salute`, `herSalute`, `thumbsUp`, `herThumbsUp` and `wave`.
 
-The woman stands with her weight on the right leg, left knee easy and feet closer. Use `standing("salute", figure)` or `standing("thumbsUp", figure)` to select the matching stance, wrist position and finger angles. In `pilot:shot`, use `--pose herSalute,herThumbsUp` to inspect her gestures.
+The locker room's **Stand** button uses [lockerPose(outfit, seconds)](../../src/aircraft/pilot-stance.ts). The man rests both arms by his sides. On the standard women's cut the right hand comes up to the harness when the vest is on and the collar is off. Valkyrie and the other fitted suits rest that hand on the hip. Redline shifts her weight and rests her left hand at the belt. The clock drives breathing, a small head turn and a weight shift with the feet planted. With the visor open she also blinks and glances sideways. Pause the motion at the top left of the preview. Reduced motion and `pilot:shot --pose locker` use a still frame. None of this changes the cockpit pose.
+
+In `herStand` the woman rests her left hand on her hip with her weight on the right leg. The salute and thumbs-up use a squarer stance. Use `standing("salute", figure)` or `standing("thumbsUp", figure)` to select the matching stance, wrist position and finger angles. In `pilot:shot`, use `--pose herSalute,herThumbsUp` to inspect her gestures.
 
 To place a hand, use `arms`, not guessed shoulder and elbow angles:
 
@@ -106,27 +110,70 @@ setOutfit({ ...currentOutfit(), pattern: "tiger", callsign: "ECHO", gear: { ...c
 - `figure` is `man` or `woman`. Both share every bone, seat and piece of gear, and any pose works on either. Her hands and boots are smaller; the helmet and mask are the same. `build` sets body sizes from -1 to 1 about that figure's average: `shoulders`, `arms`, `bust` (hers only), `waist`, `hips`, `seat` and `legs`.
 - In a cockpit the cushion presses the seat and thighs flat, so every body sits as low as the average man and reaches the same controls. `Pilot` and the Tern's crew get this from `seated()`; pass it to `wardrobe(figure, seated)` for any other seated pilot.
 - An outfit applies to every pilot at once and is saved in the browser under `pocket-flight-pilot`. `setOutfit(null)` goes back to the default.
-- Choosing **Woman** starts with **Valkyrie**, the fitted sage flight suit and brown parachute harness. Switching between figures in the open panel recalls each outfit. The game saves the active outfit. Choose **Valkyrie** again to restore her default measurements and gear. It sets the woman and her build, keeps the callsign and leaves the collar, mask, radio and flares off. The clasp follows the vest zip, the rear straps follow the hips and the leg loops wrap under the seat. Every female preset starts with the parachute harness on. Removing the vest activates the `harnessWithoutVest` morph so the straps fit directly over the flight suit. Saved outfits retain their gear choices. The other presets return to the standard cut and keep the current figure and slider values. All gear and sizes remain editable.
+- Choosing **Woman** starts with **Valkyrie**. Only **Woman** shows Valkyrie and the **Flight suits** tab. Selecting one of the seven complete outfits restores its build and equipment and keeps the callsign. The seven shared presets keep the current figure and slider values and use the original cut. Switching figures in the open panel recalls each outfit. Older fitted saves use Valkyrie and retain their gear choices.
+- **Woman → Standard → Tactical** applies a slate digital suit, orange helmet flash, blue visor, oxygen mask, vest, harness and kneeboard. It uses the standard cut with the same slider settings as Valkyrie and keeps your callsign.
+- The parachute harness starts on for Valkyrie, Black Widow, Desert Rose, High Altitude and the woman's standard presets. Redline, Afterburner and Off Duty leave it off to show the belt or tied jacket. All gear remains editable. Removing her vest activates `harnessWithoutVest` when the harness is worn. The harness replaces the tied jacket and tags, and the life preserver covers the scarf.
+- All seven fitted outfits start with the curved tinted visor down. In **Helmet → Visor**, choose **Open** to show her face or select a tint to lower the lens again. Saved outfits keep their visor setting. Both pilots wear the same fitted visor. Without the oxygen mask it sits lower at the bridge to cover the eyes. Putting the mask on raises the bridge to fit over it. The padded liner and chin strap stay in place with the visor open. The goggles are a separate switch.
 - `helmet` paints the shell over `tints.helmet`: a `finish` (`gloss`, `satin`, `matte`, `metallic`), a `design` (`none`, `stripe`, `twin`, `split`, `flash`, `chevrons`, `checker`, `flames`) in two `colors`, the `trim` round the edge and visor, and an `emblem` on both sides, one of the shoulder patches. `pilotShell` in the shader draws it, so it costs no triangles. A callsign keeps a plain strip across the back.
 - Gear: `mask`, `vest`, `harness`, `collar`, `goggles`, `kneeboard`, `holster`, `radio`, `flares`, `knife`, `watch`, `strobe`. The radio and flares hang on the vest and come off with it.
 - A new pilot in a scene needs `loadPilot()`, then `wardrobe(figure)`, which sets the man or woman and the gear. Call the function it returns now and on each `onOutfit` change.
 - Until the player picks an outfit, the Tern 27 keeps its own pilot. After that, [crew.ts](../../src/aircraft/tern/crew.ts) seats this one.
-- To add gear: model it in `add_tools` in [refine-pilot.py](../../scripts/refine-pilot.py), rebuild, then add it to `GearId`, `gear` and `jetGear` in `pilot-outfit.ts`. The panel lists it by itself. The hidden-gear mask has room for 31 parts and all 31 are used, so new gear has to share a part or the mask in `hiddenParts` has to grow.
+- To add gear: model it in `add_tools` in [refine-pilot.py](../../scripts/refine-pilot.py), rebuild, then add it to `GearId`, `gear` and `jetGear` in `pilot-outfit.ts`. The panel lists it by itself. The 32nd part is `tailoring`. The gear mask uses 32-bit operations, so extend it before assigning another part.
+
+## Edit the wardrobe in Blender
+
+Build an editable scene from the finished game model. This bakes the game's colours and marks for each suit and packs them into the file.
+
+```sh
+bun run pilot:shot --bake output/pilot-wardrobe/atlas
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/pilot-blender.py -- "$PWD/output/pilot-wardrobe/atlas" "$PWD/output/pilot-wardrobe/Pilot.blend"
+```
+
+Select **Pilot** and open **Object Properties → Custom Properties**. Set **Suit** to a number in this table. The file opens on Redline. Set **VisorOpen** to 0 for the tinted lens or 1 to see the face. The visor has separate material slots for glass, rubber, anodised housing, titanium and brass. The **Pilot • portrait** material shares the packed `portrait.png` across the seven outfits. Body sliders and the four lift controls drive all seven outfits.
+
+| Suit | Name | Details |
+|---|---|---|
+| 1 | Valkyrie | Sage vest, brown webbing, fitted trousers, quilted knees and brass piping |
+| 2 | Black Widow | Graphite panels, black harness and smoke visor |
+| 3 | Redline | Burgundy jacket with rolled lapels, leather panels, dipped belt and a scalloped black lace edge |
+| 4 | Desert Rose | Rolled sleeves and red scarf |
+| 5 | Afterburner | Navy suit with white and gold stripes |
+| 6 | Off Duty | Ribbed tank, tags and a flight jacket tied at the waist |
+| 7 | High Altitude | White pressure suit, knee pads, blue visor and regulator |
+
+- Pose the joints and fingers directly in Pose Mode. Each forearm control uses a custom octahedron at 70% of the usual width and full bone length. Adjust its X and Z display scales under Bone Properties → Viewport Display → Custom Shape. The root moves the entire character. Bend and roll helpers follow the joints and approximate the game's deformation.
+- For inverse kinematics, start at rest. Show **Hands and feet • IK** in the armature's bone collections. Set `IK_wrist_L`, `IK_wrist_R`, `IK_ankle_L` or `IK_ankle_R` to 1. Move the round target and use the diamond to aim the elbow or knee. Rotate the hand or foot itself for orientation.
+- With IK off, select a one-frame action in the Action Editor to load `tacticalStand`, `valkyrieStand`, `redlineStand`, `herStand`, `herSalute`, `herThumbsUp`, `wave` or `seated`. The Tactical pose is available on the seven fitted outfits. The standard Tactical uniform lives in the game. The `seated` control blends in the same cushion compression as the game and folds the tied jacket across the lap. Clear the action and reset pose transforms and cloth controls before switching to IK.
+- Use the `Select •` vertex groups in Edit Mode to isolate garment parts. The embedded **READ ME • Pocket Flight** includes rig instructions and attribution. Save edits under a separate filename before rebuilding. The Blender scene contains authoring controls and seven copies of the wardrobe. Use the build below to preserve runtime masks, poses and materials in the shared GLB.
 
 ## Rebuild the model
 
+For shape edits, keep `output/pilot-wardrobe/marked.glb` and run `bun run pilot:woman`. That reuses the same vertices and skin weights. The full Blender pass below replaces the marked file and can split edges differently. To compare a fresh export without replacing either working file, give `refine-pilot.py` a separate output path after the base and pass that path and a new destination to `bun run pilot:woman`.
+
 ```sh
 git show b930bf4:public/assets/pilot/fighter-pilot.glb > /tmp/base.glb
-/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/refine-pilot.py -- /tmp/base.glb
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/refine-pilot.py -- /tmp/base.glb
 bun run pilot:woman
-bun run pilot:check && bun test tests/pilot.test.ts tests/pilot-rig.test.ts tests/tern.test.ts
+bun run pilot:check && bun test tests/pilot.test.ts tests/pilot-rig.test.ts tests/pilot-motion.test.ts tests/tern.test.ts
+bun run pilot:shot --outfit 'Black Widow,Redline,Off Duty' --pose herStand,seated --view body --out output/pilot.png
 bun run fit all
 ```
 
-The woman is a morph target on each mesh, a shape key in Blender, named `woman`: 0 for the man and 1 for her. One more for each size in `build` runs from -1 to 1. [shape-pilot-woman.ts](../../scripts/shape-pilot-woman.ts) writes it from smooth curves near the top of the file, in about a second: change a number and run `pilot:woman` again.
-Her standard proportions follow the US Army's ANSUR II survey, scaled to the same 1.83 m. The `valkyrie` target adds a stylised silhouette only when `figure` is `woman` and `tailored` is true. Older outfits without a cut keep the standard cut. The fitted suit measures roughly 38, 22 and 42 inches around the bust, waist and hips under the vest at the preset slider values. The shoulder joints stay where the man's are, so poses and seats carry over.
+The `woman` morph target on each mesh is a shape key in Blender. Its value is 0 for the man and 1 for the woman. Each size in `build` has its own target from -1 to 1. [shape-pilot-woman.ts](../../scripts/shape-pilot-woman.ts) builds these targets from `output/pilot-wardrobe/marked.glb`. After the first Blender pass, edit the curves and run `bun run pilot:woman` again. To test a change elsewhere, pass an explicit marked input and a separate output path.
 
-[pilot-face.ts](../../scripts/pilot-face.ts) splits triangles on the front of the hood before the woman target is built. Its new vertices lie on the original surface for the man. The woman's sculpt has a solid black finish under the visor. The head bone, helmet, mask and eye point stay fixed. The Blender step records the base count and the shape step updates it with the final triangle count when writing the game asset.
+[pilot-figure.ts](../../scripts/pilot-figure.ts) shapes both figures after the garments and trousers are in place. Edit `him` for the man, `standard` for the woman's standard cut, `fitted` for her fitted suits and `herLimbs` for the limbs shared by both women's cuts. The shirt tucks into the waistband so the layers stay together when seated. The shaping pass moves clothing and webbing with the body while keeping the joints, gloves, boots and headgear in place.
 
-Always start from that base file, never from the current model. The current model has 61,095 triangles. The budget for the complete pilot, including all gear, is 120,000 triangles. `sew_vest` adds the vest's zip, seams, stitching and hem last. They follow the vest cloth in every pose and body size. A second argument writes a trial file and leaves the game's copy alone.
+The woman's standard proportions start from the US Army's ANSUR II survey, scaled to 1.83 m. The `valkyrie` target adds a stylised silhouette only when `figure` is `woman` and `tailored` is true. Older outfits without a cut keep the standard cut. At the preset slider values, the fitted suit measures about 61 cm (24 inches) around the waist at 1.15 m above the floor, before adding the vest and harness.
+
+[pilot-face.ts](../../scripts/pilot-face.ts) adds detail to the hood, helmet and chin strap before building the woman target. It spaces the vertices most closely along the eyelids and lips. Its new vertices lie on the original surface for the man. Every female cut uses the same warm complexion, brown eyes, dark brows, winged liner and red lipstick. [pilot-suit-material.ts](../../src/aircraft/pilot-suit-material.ts) paints the sculpt in rest coordinates and supplies the same face to the Blender bake. The man's hood stays black, with a rib knit and stitched seams from `pilotHood`. The lids wrap around the eyes, the jaw tapers into the throat and the chin strap closes below it. The head bone, helmet shell, mask and eye point stay fixed. The Blender step records the base count and the shape step updates it with the final triangle count when writing the game asset.
+
+[pilot-holster.ts](../../scripts/pilot-holster.ts) replaces the two thin bands and block shapes on the left thigh with bound webbing, a padded back, a molded shell, a snap keeper and the exposed sidearm. Both parts follow `thigh_L` and the same holster switch. The `fittedWebbing` morph draws both bands in to the surface of the fitted trousers. Use `bun run pilot:shot --outfit Redline,Fleet --view holster --pose rest --turn 10,-35` to check the side view.
+
+[pilot-optics.ts](../../scripts/pilot-optics.ts) builds the curved lens, rounded seal and pivot hardware in millimetres. It replaces the marked export's lens on both pilots. The `_OPTIC` attribute identifies each finish. On the visor, the `woman` target only lowers the bridge, so `shape` applies it to either pilot without the mask. The Blender wardrobe joins the shared edges across UV and material seams.
+
+[pilot-helmet.ts](../../scripts/pilot-helmet.ts) rounds the painted shell and the life preserver for both pilots, using [pilot-surface.ts](../../scripts/pilot-surface.ts). Shell points move by up to 1.6 mm and preserver points by up to 5 mm, so the outline follows the reflections. The same pass closes a small gap in the suit beside the neck zip. It also builds the woman's ear seals and chin cushion, and the strap keepers and fasteners that both pilots wear. Each fitting is rigid on the head bone. The dog tags on Off Duty use a continuous ball chain fitted over each shoulder.
+
+[pilot-suits.ts](../../src/aircraft/pilot-suits.ts) defines the two values in `_KIT` for each vertex. The first combines suit visibility and any gear that covers the piece. On `tailoring`, a zero mask marks the helmet padding shared by all female cuts, and `headgear` marks the fittings on both pilots' helmets. The second selects the material for hardware and trim. [pilot-garments.ts](../../scripts/pilot-garments.ts) attaches the extra clothing. `standCollar` there traces the neck of the suit for the Valkyrie, Black Widow and Afterburner collars, so they sit on the cloth all the way round. [pilot-redline.ts](../../scripts/pilot-redline.ts) and [pilot-trousers.ts](../../scripts/pilot-trousers.ts) create the replacement surfaces. `bareArms`, `rolledSleeves`, `jacketLap` and `fittedWebbing` follow the original morphs. They shape the exposed arms, fold the tied sleeves over the lap when seated and bring the harness against fitted trousers.
+
+Always start from the base file in the command above, never from the current model. The complete model has 248,773 triangles, including all gear. The Blender build, shape exporter, rig check and tests use the 300,000-triangle limit in [pilot-rig.json](../../src/aircraft/pilot-rig.json). `sew_vest` adds the vest's zip, seams, stitching and hem last. They follow the vest cloth in every pose and body size. A second argument writes a trial file and leaves the game's copy alone.
 Keep the height, eye point, joint names and joint positions: every cockpit's seat is measured from them.

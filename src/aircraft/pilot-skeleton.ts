@@ -87,8 +87,18 @@ const herArms = { ...both("upperarm", { spread: -34, bend: 2 }), ...both("forear
 export const poses = {
   rest: {},
   stand: { joints: relaxedArm, hands: { L: "relaxed", R: "relaxed" } },
-  /** The woman's: weight on the right leg, the left knee easy, feet closer under her. */
-  herStand: { joints: { ...herStance, ...herArms }, hands: { L: "relaxed", R: "relaxed" } },
+  /** The woman's: weight on the right leg, shoulders tipped against the hips, the left hand on her hip. Her gestures keep the squarer `herStance`. */
+  herStand: {
+    joints: {
+      hips: { spread: -3.5, twist: -4 }, spine: { spread: 5.5, twist: 3 }, chest: { spread: 4.5, twist: 3 }, neck: { spread: -3 }, head: { spread: -4, twist: -6 },
+      // Solved for flat soles, as above. More tilt at the hips would lift the right boot off the floor.
+      thigh_R: { spread: -6.5, bend: -1.25, twist: 6 }, shin_R: { bend: -2 }, foot_R: { spread: 3, bend: 0.25 },
+      thigh_L: { spread: 3.75, bend: 11.75, twist: 10 }, shin_L: { bend: 10 }, foot_L: { spread: 2.25, bend: 1.25 },
+      upperarm_R: { spread: -29, bend: 3 }, forearm_R: { bend: 18 },
+    },
+    arms: { L: { wrist: [-0.242, 1.08, 0], elbow: [-1, 0, 0.45], fingers: [0.72, -0.4, -0.6], palm: [0.68, -0.3, 0.6] } },
+    hands: { R: "relaxed", L: { index: [14, 22, 12], middle: [18, 24, 14], ring: [22, 26, 16], little: [26, 28, 16], thumb: [0, 4, 6] } },
+  },
   // Bring the shorter glove to the visor rim with a straight wrist and the thumb tucked in.
   herSalute: {
     joints: { ...herStance, ...herArms },

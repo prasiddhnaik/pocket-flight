@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import * as T from "three";
 import { bodies, checkPilotRig } from "../scripts/check-pilot-rig";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
-import { averageBuild, builds, defaultOutfit, defaultWoman, gear, hiddenParts, parseOutfit, presetOutfit, presets, seated, setOutfit, shape, wardrobe, wears, wornOf } from "../src/aircraft/pilot-outfit";
+import { averageBuild, builds, defaultOutfit, defaultWoman, dress, flightSuits, gear, hiddenParts, parseOutfit, presetOutfit, presets, presetsFor, seated, setOutfit, shape, wardrobe, wears, wornOf } from "../src/aircraft/pilot-outfit";
+import { fittedLegs, headgear, optic, suits, trim, underCollar, underHarness, underVest, visorHardware } from "../src/aircraft/pilot-suits";
 import rig from "../src/aircraft/pilot-rig.json";
 import { holds, joints, PilotSkeleton, poseMorphs, poses, shapes, standing } from "../src/aircraft/pilot-skeleton";
 import { TernCrew } from "../src/aircraft/tern/crew";
@@ -31,7 +32,7 @@ test("the fitted suit follows each side independently without moving the head, w
     skeleton.pose({ flex: { [key]: 2 } });
     expect(weights[index[key]]).toBe(1);
     expect(anchors()).toEqual(rest);
-    const delta = g.morphAttributes.position[index[key]], sign = key.endsWith("_R") ? 1 : -1;
+    const delta = g.morphAttributes.position![index[key]], sign = key.endsWith("_R") ? 1 : -1;
     const raised = new Set<string>();
     for (let i = 0; i < delta.count; i++) {
       if (delta.getY(i) < 0.008) continue;
@@ -147,6 +148,261 @@ test("damaged saved outfits fall back piece by piece", () => {
   for (const { outfit: preset } of presets) expect(parseOutfit(JSON.parse(JSON.stringify(preset)))).toEqual(preset);
 });
 
+test("both pilots wear the fitted visor, and all seven suits remember an open one", async () => {
+  const { scene } = await figure();
+  const visor = (scene.getObjectByName("Pilot_visor") as T.SkinnedMesh).geometry;
+  const finish = visor.getAttribute("_optic");
+  const fitted = visor.index!.array.slice();
+  expect(new Set(fitted.map((i) => finish.getX(i)))).toEqual(new Set([optic.glass, ...visorHardware.map(({ id }) => id)]));
+  const visible = (outfit: typeof defaultWoman) => wornOf(visor, hiddenParts(outfit), outfit.suit, outfit.figure).index!.array;
+  for (const { outfit } of flightSuits) {
+    expect(visible(parseOutfit(outfit))).toEqual(fitted);
+    const open = parseOutfit(JSON.parse(JSON.stringify({ ...outfit, helmet: { ...outfit.helmet, open: true } })));
+    expect(visible(open)).toHaveLength(0);
+    const closed = parseOutfit({ ...open, helmet: { ...open.helmet, open: false } });
+    expect(closed.visor).toBe(outfit.visor);
+    expect(visible(closed)).toEqual(fitted);
+  }
+  // These two standard outfits have the same gear bits and no suit ID.
+  expect(visible(parseOutfit({ figure: "woman", visor: "gold" }))).toEqual(fitted);
+  expect(visible(parseOutfit({ ...defaultOutfit, helmet: { open: true } }))).toEqual(fitted);
+  expect(visible(parseOutfit({ figure: "woman", visor: "gold" }))).toEqual(fitted);
+});
+
+test("the visor shades both eyes, clears the lips and returns to the original rim over the mask", async () => {
+  const { scene } = await figure(), lens = scene.getObjectByName("Pilot_visor") as T.SkinnedMesh;
+  dress(lens);
+  const whole = lens.geometry;
+  const masked = { ...defaultWoman, gear: { ...defaultWoman.gear, mask: true } };
+  const covered = (x: number, y: number, z: number, side: number) =>
+    new T.Raycaster(new T.Vector3(x, y, z), new T.Vector3(side, 0, -1).normalize()).intersectObject(lens).length > 0;
+  const bareMan = { ...defaultOutfit, gear: { ...defaultOutfit.gear, mask: false } };
+  for (const outfit of [defaultWoman, seated(defaultWoman), masked, seated(masked), bareMan, seated(bareMan), defaultOutfit, defaultWoman]) {
+    lens.geometry = wornOf(whole, 0, outfit.suit, outfit.figure);
+    shape(lens, outfit);
+    if (outfit.gear?.mask) {
+      expect(lens.morphTargetInfluences![lens.morphTargetDictionary!.woman]).toBe(0);
+      continue;
+    }
+    // Look out from each lower lid and the corners of the mouth, head-on and at 30 degrees.
+    for (const side of [-0.58, 0, 0.58]) for (const sign of [-1, 1]) {
+      expect(covered(0.031 * sign, rig.eye[1] - 0.004, -0.079, side)).toBe(true);
+      expect(covered(0.022 * sign, 1.612, -0.09, side)).toBe(false);
+    }
+  }
+});
+
+test("the fitted visor has a closed edge and paintable faces, all rigid on the head", async () => {
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_visor") as T.SkinnedMesh;
+  const g = wornOf(mesh.geometry, 0, defaultWoman.suit, "woman");
+  const { position, skinIndex, skinWeight, uv } = g.attributes, index = g.index!.array;
+  const head = mesh.skeleton.bones.findIndex((bone) => bone.name === "head");
+  // Coatings and UV seams have different vertex IDs at the same physical point.
+  const vertices = new Map<string, number>(), edges = new Set<number>();
+  const welded = new Map<number, number>();
+  for (const i of new Set(index)) {
+    if (skinIndex.getX(i) !== head || skinWeight.getX(i) !== 1) throw new Error("Detached visor fitting");
+    const key = [position.getX(i), position.getY(i), position.getZ(i)].map((x) => Math.round(x * 1e6)).join("/");
+    if (!vertices.has(key)) vertices.set(key, vertices.size);
+    welded.set(i, vertices.get(key)!);
+  }
+  let smallest = Infinity;
+  for (let i = 0; i < index.length; i += 3) {
+    const a = index[i], b = index[i + 1], c = index[i + 2];
+    const area = (uv.getX(b) - uv.getX(a)) * (uv.getY(c) - uv.getY(a))
+      - (uv.getY(b) - uv.getY(a)) * (uv.getX(c) - uv.getX(a));
+    smallest = Math.min(smallest, Math.abs(area));
+    for (let k = 0; k < 3; k++) {
+      const start = welded.get(index[i + k])!, end = welded.get(index[i + (k + 1) % 3])!;
+      edges.add(start * vertices.size + end);
+    }
+  }
+  expect(smallest).toBeGreaterThan(0);
+  expect(edges.size).toBe(index.length);
+  for (const edge of edges) {
+    const a = Math.floor(edge / vertices.size), b = edge % vertices.size;
+    if (!edges.has(b * vertices.size + a)) throw new Error("Open visor seam");
+  }
+});
+
+test("the liner stays with her head and the shell fittings with both, including with an open visor and no suit preset", async () => {
+  const { scene } = await figure(), body = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const g = body.geometry, { _kit, _part, skinIndex, skinWeight } = g.attributes;
+  const liner = (i: number) => rig.parts[_part.getX(i)] === "tailoring" && _kit.getX(i) === 0;
+  const fitting = (i: number) => _kit.getX(i) === headgear;
+  const vertices = new Set(g.index!.array.filter(liner)), fittings = new Set(g.index!.array.filter(fitting));
+  expect(vertices.size).toBeGreaterThan(0);
+  expect(fittings.size).toBeGreaterThan(0);
+  for (const i of [...vertices, ...fittings]) {
+    if (body.skeleton.bones[skinIndex.getX(i)].name !== "head" || skinWeight.getX(i) !== 1)
+      throw new Error("Helmet padding is bound to the suit");
+  }
+  for (const outfit of [parseOutfit({ figure: "woman" }), defaultOutfit, parseOutfit({ figure: "woman", helmet: { open: true } })]) {
+    const worn = wornOf(g, hiddenParts(outfit), outfit.suit, outfit.figure);
+    expect(new Set(worn.index!.array.filter(liner)).size).toBe(outfit.figure === "woman" ? vertices.size : 0);
+    expect(new Set(worn.index!.array.filter(fitting)).size).toBe(fittings.size);
+  }
+});
+
+test("the visor strap tucks under both keepers without twisting or pulling the rear band into the shell", async () => {
+  const { scene } = await figure(), body = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const g = body.geometry, { _part, position, normal } = g.attributes, index = g.index!.array;
+  const facing = new T.Vector3(), shade = new T.Vector3(), face = new T.Triangle();
+  for (const outfit of [defaultOutfit, defaultWoman]) {
+    shape(body, outfit);
+    const sides = new Set<number>();
+    for (let i = 0; i < index.length; i += 3) {
+      const corners = [index[i], index[i + 1], index[i + 2]];
+      if (rig.parts[_part.getX(corners[0])] !== "trim" || corners.some((c) => position.getY(c) < 1.61)) continue;
+      const [a, b, c] = corners.map((corner) => body.getVertexPosition(corner, new T.Vector3()));
+      face.set(a, b, c).getNormal(facing);
+      shade.set(0, 0, 0);
+      for (const corner of corners) shade.add(new T.Vector3().fromBufferAttribute(normal, corner));
+      if (facing.dot(shade) < 0) throw new Error("Visor strap folded back on itself");
+      for (const p of [a, b, c]) {
+        // The outer faces of the two retainers are 113 mm from the helmet centre.
+        if (Math.abs(p.z - 0.014) < 0.004) {
+          expect(Math.abs(p.x + 0.00105)).toBeLessThan(0.113);
+          sides.add(Math.sign(p.x));
+        }
+      }
+    }
+    expect(sides).toEqual(new Set([-1, 1]));
+  }
+});
+
+test("the seven flight suits keep their cut, gear and callsign in the locker and cockpit", async () => {
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const whole = mesh.geometry, kit = whole.getAttribute("_kit"), part = whole.getAttribute("_part");
+  const targets = mesh.morphTargetDictionary!, weights = mesh.morphTargetInfluences!;
+  const wear = wardrobe(scene, seated);
+  expect(Object.keys(suits)).toEqual(flightSuits.map(({ outfit }) => outfit.suit!));
+  expect(parseOutfit({ ...defaultWoman, suit: undefined })).toEqual(defaultWoman);
+  expect(parseOutfit({ ...defaultWoman, suit: "constructor" }).suit).toBeUndefined();
+  expect(parseOutfit({ ...defaultOutfit, suit: "rose" })).toEqual(defaultOutfit);
+  try {
+    for (const preset of flightSuits) {
+      const next = presetOutfit(preset, { ...defaultOutfit, callsign: "ECHO" });
+      const saved = parseOutfit(JSON.parse(JSON.stringify(next)));
+      expect(saved).toEqual({ ...preset.outfit, callsign: "ECHO" });
+      setOutfit(saved);
+      wear();
+      const suit = saved.suit!, indices = new Set(mesh.geometry.index!.array);
+      expect(mesh.geometry).toBe(wornOf(whole, hiddenParts(saved), suit));
+      expect(weights[targets.bareArms]).toBe(Number(suit === "offDuty"));
+      expect(weights[targets.rolledSleeves]).toBe(Number(suit === "rose"));
+      expect(weights[targets.valkyrie]).toBe(1);
+      expect(weights[targets.jacketLap]).toBe(Number(suit === "offDuty"));
+      expect(weights[targets.fittedWebbing]).toBe(Number(!!(suits[suit] & fittedLegs)));
+      const finishes = new Set<number>(), tunic = new Set<number>(), trousers = new Set<number>();
+      for (const i of indices) {
+        const mask = kit.getX(i);
+        if (mask && mask !== headgear && !(mask & suits[suit])) throw new Error("Wrong garment for " + preset.name);
+        if (part.getX(i) === rig.parts.indexOf("torso")) tunic.add(mask);
+        if (part.getX(i) === rig.parts.indexOf("legs")) trousers.add(mask);
+        if (mask && mask !== headgear) finishes.add(kit.getY(i));
+      }
+      expect(tunic).toEqual(new Set([suit === "redline" ? suits.redline : 0]));
+      expect(trousers).toEqual(new Set([suits[suit] & fittedLegs ? fittedLegs : 0]));
+      shape(mesh, saved);
+      expect(weights[targets.jacketLap]).toBe(0);
+      expect(finishes.size).toBeGreaterThan(1);
+      expect(finishes.has(trim.scarf)).toBe(suit === "rose");
+      expect(finishes.has(trim.light)).toBe(suit === "altitude");
+      expect(finishes.has(trim.steel)).toBe(["widow", "offDuty", "altitude"].includes(suit));
+    }
+    setOutfit(defaultOutfit);
+    wear();
+    expect(Array.from(mesh.geometry.index!.array).some(i => kit.getX(i) !== 0 && kit.getX(i) !== headgear)).toBe(false);
+    expect(weights.every(w => w === 0)).toBe(true);
+  } finally { setOutfit(null); }
+});
+
+test("Redline's zip stays on the jacket and clears the harness and survival vest", async () => {
+  const { scene, skeleton } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const whole = mesh.geometry, kit = whole.getAttribute("_kit"), parts = whole.getAttribute("_part");
+  const outfit = flightSuits.find(preset => preset.outfit.suit === "redline")!.outfit;
+  const pull = (i: number) => kit.getX(i) === (suits.redline | underVest | underHarness) && kit.getY(i) === trim.brass;
+  const torso = (i: number) => rig.parts[parts.getX(i)] === "torso";
+  for (const vest of [false, true]) for (const harness of [false, true]) {
+    const hidden = hiddenParts({ ...outfit, gear: { ...outfit.gear, vest, harness } });
+    const drawn = [...new Set(wornOf(whole, hidden, outfit.suit).index!.array)];
+    expect(drawn.some(pull)).toBe(!vest && !harness);
+    expect(new Set(drawn.filter(torso).map(i => kit.getX(i)))).toEqual(new Set([vest ? 0 : suits.redline]));
+  }
+  const index = wornOf(whole, hiddenParts(outfit), outfit.suit).index!.array;
+  const hardware = [...new Set(index)].filter(pull);
+  const point = (i: number) => mesh.getVertexPosition(i, new T.Vector3());
+  for (const build of [bodies.smallestValkyrie.build, outfit.build, bodies.largestValkyrie.build]) {
+    for (const pose of ["herStand", "herSalute", "seated"] as const) {
+      const body = { ...outfit, build };
+      shape(mesh, pose === "seated" ? seated(body) : body);
+      skeleton.pose(pose);
+      scene.updateMatrixWorld(true);
+      const zip = hardware.map(point), centre = new T.Box3().setFromPoints(zip).getCenter(new T.Vector3());
+      const face = new T.Triangle(), nearest = new T.Vector3();
+      let contact = Infinity;
+      for (let i = 0; i < index.length; i += 3) {
+        if (!torso(index[i])) continue;
+        const a = point(index[i]);
+        if (a.distanceTo(centre) > 0.08) continue;
+        face.set(a, point(index[i+1]), point(index[i+2]));
+        contact = Math.min(contact, face.closestPointToPoint(centre, nearest).distanceTo(centre));
+      }
+      expect(contact, pose).toBeLessThan(0.012);
+    }
+  }
+});
+
+test("the harness clip stays against the right hip when fitted trousers replace the cargo pocket", async () => {
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const whole = mesh.geometry, parts = whole.getAttribute("_part");
+  const outfit = flightSuits.find(preset => preset.outfit.suit === "altitude")!.outfit;
+  const worn = wornOf(whole, hiddenParts(outfit), outfit.suit);
+  const index = worn.index!.array, nearest = new T.Vector3();
+  for (const build of [bodies.smallestValkyrie.build, outfit.build, bodies.largestValkyrie.build]) {
+    shape(mesh, { ...outfit, build });
+    const point = (i: number) => mesh.getVertexPosition(i, new T.Vector3());
+    const clip: T.Vector3[] = [], cloth: T.Triangle[] = [];
+    for (const i of new Set(index)) {
+      if (rig.parts[parts.getX(i)] !== "harness") continue;
+      const p = point(i);
+      if (p.x > 0.12 && p.y > 0.98 && p.y < 1.052 && Math.abs(p.z) < 0.025) clip.push(p);
+    }
+    for (let i = 0; i < index.length; i += 3) {
+      if (rig.parts[parts.getX(index[i])] !== "legs") continue;
+      const p = point(index[i]);
+      if (p.x > 0.085 && p.y > 0.9) cloth.push(new T.Triangle(p, point(index[i + 1]), point(index[i + 2])));
+    }
+    expect(clip.length).toBeGreaterThan(0);
+    const gap = clip.map(p => Math.min(...cloth.map(face => face.closestPointToPoint(p, nearest).distanceTo(p))));
+    expect(Math.max(...gap)).toBeLessThan(0.008);
+  }
+});
+
+test("a life preserver covers the scarf and a harness replaces the knotted sleeves and dog tags", async () => {
+  const { scene } = await figure(), whole = (scene.getObjectByName("Pilot_body") as T.SkinnedMesh).geometry;
+  const kit = whole.getAttribute("_kit");
+  for (const { outfit } of flightSuits) {
+    if (outfit.suit !== "rose" && outfit.suit !== "offDuty") continue;
+    const hidden = hiddenParts({ ...outfit, gear: { ...outfit.gear, collar: true, harness: true } });
+    const worn = wornOf(whole, hidden, outfit.suit);
+    expect(Array.from(worn.index!.array).some(i => kit.getY(i) === trim.scarf || kit.getX(i) & suits.offDuty)).toBe(false);
+  }
+});
+
+test("the locker only offers Valkyrie to women and never switches pilots through an outfit", () => {
+  const man = presetsFor("man"), woman = presetsFor("woman");
+  expect(man.standard.map(p => p.name)).toEqual(["Blackout", "Night ops", "Fleet", "Jungle", "Desert", "Arctic", "Island hopper"]);
+  expect(man.suits).toHaveLength(0);
+  expect(woman.suits).toEqual(flightSuits);
+  expect(woman.standard).toEqual(presets);
+  for (const pilot of [defaultOutfit, defaultWoman]) {
+    const { standard, suits } = presetsFor(pilot.figure);
+    for (const preset of [...standard, ...suits]) expect(presetOutfit(preset, pilot).figure).toBe(pilot.figure);
+  }
+});
+
 test("Valkyrie keeps its fitted cut when saved and seated, and only applies it to the woman", async () => {
   const pilot = presetOutfit(presets.find(({ name }) => name === "Valkyrie")!, { ...defaultOutfit, callsign: "ECHO" });
   expect(pilot).toEqual({ ...defaultWoman, callsign: "ECHO" });
@@ -180,7 +436,7 @@ test("the harness defaults on, respects saved choices and tightens when the vest
   expect(removed.gear.harness).toBe(false);
   const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
   const fit = mesh.morphTargetDictionary!.harnessWithoutVest;
-  const delta = mesh.geometry.morphAttributes.position[fit], parts = mesh.geometry.getAttribute("_part");
+  const delta = mesh.geometry.morphAttributes.position![fit], parts = mesh.geometry.getAttribute("_part");
   let takeUp = 0;
   for (let i = 0; i < delta.count; i++) {
     const distance = Math.hypot(delta.getX(i), delta.getY(i), delta.getZ(i));
@@ -192,6 +448,44 @@ test("the harness defaults on, respects saved choices and tightens when the vest
   for (const [body, expected] of [[suit, 1], [seated(suit), 1], [removed, 0], [defaultWoman, 0], [{ ...suit, figure: "man" }, 0]] as const) {
     shape(mesh, body);
     expect(mesh.morphTargetInfluences![fit]).toBe(expected);
+  }
+});
+
+test("the holster stays on the left thigh, follows fitted trousers and comes off with the sidearm", async () => {
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const g = mesh.geometry, part = g.getAttribute("_part"), kit = g.getAttribute("_kit");
+  const label = (i: number) => rig.parts[part.getX(i)];
+  const equipped = (i: number) => label(i) === "holster" || label(i) === "pistol";
+  const visible = (o: typeof defaultWoman) => wornOf(g, hiddenParts(o), o.suit, o.figure).index!.array;
+  for (const outfit of [defaultOutfit, defaultWoman]) {
+    const gear = { ...outfit.gear, holster: false };
+    expect(Array.from(visible({ ...outfit, gear })).some(equipped)).toBe(false);
+    const mounted = [...new Set(visible(outfit))].filter(equipped);
+    const pistol = mounted.filter(i => label(i) === "pistol");
+    expect(pistol.some(i => kit.getY(i) === trim.grip)).toBe(true);
+    expect(pistol.some(i => kit.getY(i) === trim.gunmetal)).toBe(true);
+    expect(mounted.some(i => label(i) === "holster" && kit.getY(i) === trim.brass)).toBe(true);
+    const joint = mesh.skeleton.bones.findIndex(bone => bone.name === "thigh_L");
+    const skin = g.getAttribute("skinIndex"), weights = g.getAttribute("skinWeight");
+    expect(mounted.every(i => skin.getX(i) === joint && weights.getX(i) === 1)).toBe(true);
+  }
+  // Measure against the visible trousers. The concealed cargo pockets would give false contact.
+  const index = visible(defaultWoman);
+  const webbing = [...new Set(index)].filter(i => label(i) === "holster" && kit.getY(i) === trim.webbing);
+  for (const build of [bodies.smallestValkyrie.build, defaultWoman.build, bodies.largestValkyrie.build]) {
+    shape(mesh, { ...defaultWoman, build });
+    const point = (i: number) => mesh.getVertexPosition(i, new T.Vector3());
+    const cloth: T.Triangle[] = [], near = new T.Vector3();
+    for (let j = 0; j < index.length; j += 3) {
+      if (label(index[j]) !== "legs") continue;
+      const a = point(index[j]);
+      if (a.x < 0 && a.y > 0.54 && a.y < 0.76) cloth.push(new T.Triangle(a, point(index[j + 1]), point(index[j + 2])));
+    }
+    for (const y of [0.612, 0.69]) {
+      const band = webbing.map(point).filter(p => Math.abs(p.y - y) < 0.016);
+      expect(band.length).toBeGreaterThan(0);
+      expect(band.every(p => cloth.some(f => f.closestPointToPoint(p, near).distanceTo(p) < 0.011))).toBe(true);
+    }
   }
 });
 
@@ -270,7 +564,7 @@ test("the dressed pilot fits the Tern's own skeleton", async () => {
     const box = new T.Box3();
     for (const mesh of meshes) if (mesh instanceof T.SkinnedMesh) {
       mesh.skeleton.update();
-      for (const i of new Set(mesh.geometry.index!.array)) box.expandByPoint(mesh.getVertexPosition(i, new T.Vector3()).applyMatrix4(mesh.matrixWorld));
+      for (const i of new Set<number>(mesh.geometry.index!.array)) box.expandByPoint(mesh.getVertexPosition(i, new T.Vector3()).applyMatrix4(mesh.matrixWorld));
     }
     return box;
   };
@@ -311,10 +605,10 @@ test("a raised arm lifts its shoulder but still points where it was told", async
   expect(arm(false, -30).shoulder.distanceTo(arm(true, -30).shoulder)).toBeLessThan(1e-6);
 });
 
-test("the black mannequin face follows the head and only the woman target changes its profile", async () => {
+test("the sculpted face follows the head and only the woman target changes its profile", async () => {
   const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
   const g = mesh.geometry, parts = g.getAttribute("_part"), rest = g.getAttribute("position");
-  const deltas = g.morphAttributes.position, woman = mesh.morphTargetDictionary!.woman;
+  const deltas = g.morphAttributes.position!, woman = mesh.morphTargetDictionary!.woman;
   let cheeks = 0, lips = 0, other = 0;
   for (let i = 0; i < parts.count; i++) {
     if (rig.parts[parts.getX(i)] !== "head") continue;
@@ -328,6 +622,32 @@ test("the black mannequin face follows the head and only the woman target change
   expect(cheeks).toBeGreaterThan(0);
   expect(lips).toBeGreaterThan(0);
   expect(other).toBe(0);
+});
+
+test("the brow stands above the eye socket and the strap meets under the chin", async () => {
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const part = mesh.geometry.getAttribute("_part");
+  shape(mesh, defaultWoman);
+  const head: T.Vector3[] = [];
+  let gap = Infinity;
+  for (let i = 0; i < part.count; i++) {
+    const label = rig.parts[part.getX(i)];
+    if (label !== "head" && label !== "trim") continue;
+    const p = mesh.getVertexPosition(i, new T.Vector3());
+    if (label === "head" && p.z < 0) head.push(p);
+    if (label === "trim" && p.y < 1.6) gap = Math.min(gap, Math.abs(p.x));
+  }
+  function depth(x: number, y: number) {
+    const distance = (p: T.Vector3) => Math.hypot(p.x - x, p.y - y);
+    const closest = head.reduce((a, b) => distance(a) < distance(b) ? a : b);
+    expect(distance(closest)).toBeLessThan(0.003);
+    return -closest.z;
+  }
+  for (const x of [-0.031, 0.031]) {
+    expect(depth(x, 1.689) - depth(x, rig.eye[1])).toBeGreaterThan(0.001);
+  }
+  expect(depth(0, 1.584) - depth(0, 1.567)).toBeGreaterThan(0.025);
+  expect(gap).toBeLessThan(0.001);
 });
 
 test("the woman has her own figure under any gear, smaller hands and boots, and the same helmet and mask", async () => {
@@ -429,5 +749,21 @@ test("the woman stands her own way, with both boots flat on the floor and clear 
       inner[side].set(spot, Math.min(inner[side].get(spot) ?? Infinity, x));
     }
     for (const [spot, x] of inner.R) expect(x + (inner.L.get(spot) ?? Infinity), `${pose} ${spot}`).toBeGreaterThan(0.01);
+  }
+});
+
+test("her fitted collar stays round the neck, clear of the chin, when she looks round", async () => {
+  const { scene, skeleton } = await figure(), body = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const { outfit } = flightSuits.find(({ outfit }) => outfit.suit === "widow")!;
+  const { _kit } = body.geometry.attributes, at = (i: number) => body.getVertexPosition(i, new T.Vector3());
+  const edge = Array.from({ length: _kit.count }, (_, i) => i).filter((i) => _kit.getX(i) === (suits.valkyrie | suits.widow | underCollar) && _kit.getY(i) === trim.rubber);
+  expect(edge.length).toBeGreaterThan(0);
+  shape(body, outfit);
+  for (const twist of [-25, 0, 25]) {
+    skeleton.pose({ joints: { neck: { twist }, head: { twist, bend: 8 } } });
+    scene.updateMatrixWorld(true);
+    const box = new T.Box3().setFromPoints(edge.map(at));
+    expect(box.max.y).toBeWithin(1.55, 1.585);
+    expect(box.max.x - box.min.x).toBeWithin(0.13, 0.19);
   }
 });

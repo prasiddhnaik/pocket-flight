@@ -1,5 +1,8 @@
 import * as T from "three";
 import rig from "./pilot-rig.json";
+import { fittedLegs, headgear, optic, suits, underVest, underCollar, underHarness, visorHardware, type Suit } from "./pilot-suits";
+import { necklineNormals, suitMaterial } from "./pilot-suit-material";
+import { weaveTextiles } from "./pilot-textiles";
 import { poseMorphs } from "./pilot-skeleton";
 
 /** What the pilot wears: read by every aircraft, edited in src/app/PilotPanel.tsx and kept in the browser. */
@@ -20,7 +23,7 @@ export const builds = [
 ] as const satisfies readonly { id: string; name: string; only?: FigureId }[];
 export type Build = Record<(typeof builds)[number]["id"], number>;
 /** The morph targets in the file, in order. Keep the pose indices stable. */
-export const morphs = ["woman", ...builds.map(({ id }) => id), "valkyrie", ...poseMorphs, "harnessWithoutVest"] as const;
+export const morphs = ["woman", ...builds.map(({ id }) => id), "valkyrie", ...poseMorphs, "harnessWithoutVest", "bareArms", "rolledSleeves", "fittedWebbing", "jacketLap"] as const;
 export const patterns = [
   { id: "solid", name: "Solid" },
   { id: "woodland", name: "Woodland" },
@@ -72,6 +75,9 @@ export const patches = [
   { id: "star", name: "Star" },
   { id: "bolt", name: "Bolt" },
   { id: "compass", name: "Compass" },
+  { id: "spider", name: "Spider" },
+  { id: "rose", name: "Rose" },
+  { id: "chevrons", name: "Chevrons" },
 ] as const;
 /** Gear that comes off, and the model parts it covers. Things carried `on` other gear come off with it. */
 export const gear: readonly { id: GearId; name: string; note: string; parts: readonly string[]; on?: GearId }[] = [
@@ -97,7 +103,7 @@ export type PatchId = (typeof patches)[number]["id"];
 export type FinishId = (typeof finishes)[number]["id"];
 export type DesignId = (typeof designs)[number]["id"];
 /** How the helmet is painted. Its own colour is `tints.helmet`; `colors` are the design's and the emblem's. */
-export type Helmet = { finish: FinishId; design: DesignId; colors: readonly [string, string]; trim: string; emblem: PatchId };
+export type Helmet = { open?: boolean; finish: FinishId; design: DesignId; colors: readonly [string, string]; trim: string; emblem: PatchId };
 export type GearId = "mask" | "vest" | "harness" | "collar" | "goggles" | "kneeboard" | "holster" | "radio" | "flares" | "knife" | "watch" | "strobe";
 export type TintId = Exclude<(typeof tints)[number], "suit">;
 export type Camo = readonly [string, string, string, string];
@@ -107,6 +113,7 @@ export type Outfit = {
   figure: FigureId;
   build: Build;
   tailored?: boolean;
+  suit?: Suit;
   pattern: PatternId;
   camo: Camo;
   /** Pattern size, 1 as authored. */
@@ -131,7 +138,7 @@ export const defaultOutfit: Outfit = {
   helmet: { finish: "gloss", design: "none", colors: ["#c8452a", "#e6e8e6"], trim: "#1c1e21", emblem: "none" },
 };
 export const defaultWoman: Outfit = {
-  ...defaultOutfit, figure: "woman", tailored: true,
+  ...defaultOutfit, figure: "woman", tailored: true, suit: "valkyrie",
   build: { ...averageBuild, bust: 0.95, waist: -0.8, hips: 0.65, seat: 0.95, legs: 0.7 },
   camo: ["#45544c", "#353c36", "#aa9165", "#d46231"],
   gear: { ...jetGear, mask: false, collar: false, radio: false, flares: false },
@@ -139,8 +146,18 @@ export const defaultWoman: Outfit = {
   visor: "gold",
   helmet: { ...defaultOutfit.helmet, design: "stripe", colors: ["#cf541c", "#31352a"], emblem: "wings" },
 };
+/** Tactical uses the standard cut and the full survival rig. No extra suit mask is needed. */
+export const tactical: Outfit = {
+  ...defaultOutfit, figure: "woman", build: defaultWoman.build,
+  pattern: "digital", camo: ["#526475", "#394656", "#687884", "#273443"], scale: 0.8,
+  gear: { ...jetGear, collar: false, kneeboard: true, strobe: true },
+  tints: { ...defaultOutfit.tints, vest: "#384550", harness: "#928775", helmet: "#273645", mask: "#48565d", gloves: "#302f2e" },
+  visor: "blue", patch: "chevrons",
+  helmet: { ...defaultOutfit.helmet, design: "flash", finish: "satin", colors: ["#dfe4df", "#ed6235"], emblem: "chevrons" },
+};
 export const presets: { name: string; outfit: Outfit; includesBuild?: boolean }[] = [
   { name: "Blackout", outfit: defaultOutfit },
+  { name: "Tactical", includesBuild: true, outfit: tactical },
   { name: "Valkyrie", includesBuild: true, outfit: defaultWoman },
   { name: "Night ops", outfit: { ...defaultOutfit, pattern: "digital", gear: { ...jetGear, collar: false, goggles: true, strobe: true }, tints: { ...defaultOutfit.tints, vest: "camo", helmet: "#1b1c1f" }, visor: "smoke" } },
   { name: "Fleet", outfit: { ...defaultOutfit, pattern: "solid", camo: palettes[2].colors, scale: 1, tints: { helmet: "#e6e8e6", mask: "#3b3f3d", vest: "#4d543f", harness: "#2f3330", collar: "#3f463a", gloves: "#59604d", boots: "#1b1b1b" }, gear: jetGear, visor: "gold", patch: "wings", callsign: "" } },
@@ -150,10 +167,58 @@ export const presets: { name: string; outfit: Outfit; includesBuild?: boolean }[
   { name: "Island hopper", outfit: { ...defaultOutfit, pattern: "solid", camo: palettes[6].colors, scale: 1, tints: { helmet: "#eab34c", mask: "#34373c", vest: "#2c4356", harness: "#2f3a44", collar: "#e67862", gloves: "#7a5636", boots: "#5a3f28" }, gear: { ...jetGear, mask: false, vest: false, harness: false, kneeboard: true, holster: false }, visor: "silver", patch: "compass", callsign: "" } },
 ];
 
+/** The complete looks from the two costume sheets. Accessories can still be changed individually. */
+type Look = {
+  suit: Suit;
+  name: string;
+  colors: Camo;
+  shell: string;
+  stripe: Helmet["colors"];
+  leather: string;
+  boots?: string;
+  gloves?: string;
+  visor?: VisorId;
+  design?: DesignId;
+  patch?: PatchId;
+  gear: Partial<Outfit["gear"]>;
+};
+const designsForWomen: Look[] = [
+  { suit: "widow", name: "Black Widow", colors: ["#282830", "#101118", "#65656b", "#181822"],
+    shell: "#16161b", stripe: ["#303039", "#17171b"], design: "twin", visor: "smoke", leather: "#33343b", patch: "spider", gear: { vest: false, knife: false, watch: false, holster: false } },
+  { suit: "redline", name: "Redline", colors: ["#882536", "#24161b", "#d49a4b", "#421519"],
+    shell: "#711f2c", stripe: ["#d6a455", "#492328"], design: "twin", leather: "#29191a", boots: "#522523", patch: "chevrons", gear: { vest: false, harness: false, knife: false, watch: false } },
+  { suit: "rose", name: "Desert Rose", colors: ["#c49663", "#8e6947", "#b92f20", "#d8bc89"],
+    shell: "#e5d0af", stripe: ["#a33c37", "#864e34"], leather: "#855032", boots: "#b38960", gloves: "#4b332a", patch: "rose", gear: { vest: false, knife: false, watch: false, holster: false } },
+  { suit: "afterburner", name: "Afterburner", colors: ["#132851", "#f6f1e3", "#edb238", "#101a35"],
+    shell: "#112240", stripe: ["#fff6df", "#e3a744"], leather: "#eeeada", boots: "#eeeada", gloves: "#19253e", patch: "chevrons", gear: { vest: false, harness: false, knife: false, watch: false, holster: false } },
+  { suit: "offDuty", name: "Off Duty", colors: ["#656442", "#e9dfcc", "#b1a783", "#413e2f"],
+    shell: "#eee3d0", stripe: ["#cd531f", "#433728"], leather: "#483126", gloves: "#503831", patch: "none", gear: { vest: false, harness: false, knife: false, watch: false, holster: false } },
+  { suit: "altitude", name: "High Altitude", colors: ["#e8e6de", "#22252c", "#54e9ff", "#8997a2"],
+    shell: "#f0ede6", stripe: ["#8997a2", "#282a31"], design: "twin", visor: "blue", leather: "#4c5257", boots: "#dededb", gloves: "#dededb", patch: "chevrons", gear: { vest: false, knife: false, watch: false, holster: false } },
+];
+export const flightSuits = [
+  presets.find(({ name }) => name === "Valkyrie")!,
+  ...designsForWomen.map(({ suit, name, colors, shell, stripe, leather, boots, gloves, visor, design, patch, gear }) => ({
+    name, includesBuild: true,
+    outfit: {
+      ...defaultWoman, suit, camo: colors, patch: patch ?? "wings", visor: visor ?? "gold",
+      helmet: { ...defaultWoman.helmet, design: design ?? "stripe", colors: stripe, emblem: "none" as const },
+      tints: { ...defaultWoman.tints, helmet: shell, vest: colors[0], harness: leather, gloves: gloves ?? "#241f20", boots: boots ?? "#251f20" },
+      gear: { ...defaultWoman.gear, ...gear },
+    },
+  })),
+];
+
+/** Picking an outfit in the locker should never switch pilots. */
+export function presetsFor(figure: FigureId) {
+  const fits = (preset: (typeof presets)[number]) => !preset.includesBuild || preset.outfit.figure === figure;
+  return { standard: presets.filter(fits), suits: flightSuits.filter(fits) };
+}
+
 /** Clothing presets keep the current pilot. A complete look supplies its own build. */
 export function presetOutfit({ outfit, includesBuild }: (typeof presets)[number], current: Outfit): Outfit {
   const { figure, build } = includesBuild ? outfit : current;
-  const gear = figure === "woman" ? { ...outfit.gear, harness: true } : outfit.gear;
+  const gear = !includesBuild && figure === "woman" ? { ...outfit.gear, harness: true } : outfit.gear;
   return { ...outfit, figure, build, gear, callsign: current.callsign };
 }
 
@@ -168,9 +233,12 @@ export function parseOutfit(value: unknown): Outfit {
   const hex = (v: unknown, fallback: string) => (typeof v === "string" && HEX.test(v) ? v : fallback);
   const step = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? T.MathUtils.clamp(v, -1, 1) : 0);
   const d = defaultOutfit;
+  const selection = raw.suit ?? (raw.tailored === true ? "valkyrie" : undefined);
+  const suit = raw.figure === "woman" && typeof selection === "string" && Object.hasOwn(suits, selection) ? selection as Suit : undefined;
   return {
     figure: oneOf(figures, raw.figure, d.figure),
     tailored: raw.tailored === true,
+    ...(suit && { suit }),
     build: Object.fromEntries(builds.map(({ id }) => [id, step(build[id])])) as Build,
     pattern: oneOf(patterns, raw.pattern, d.pattern),
     camo: [hex(camo[0], d.camo[0]), hex(camo[1], d.camo[1]), hex(camo[2], d.camo[2]), hex(camo[3], d.camo[3])],
@@ -179,6 +247,7 @@ export function parseOutfit(value: unknown): Outfit {
     gear: Object.fromEntries(Object.entries(d.gear).map(([id, on]) => [id, typeof worn[id] === "boolean" ? worn[id] : on])) as Outfit["gear"],
     visor: oneOf(visors, raw.visor, d.visor),
     helmet: {
+      ...(raw.figure === "woman" && shell.open === true && { open: true }),
       finish: oneOf(finishes, shell.finish, d.helmet.finish),
       design: oneOf(designs, shell.design, d.helmet.design),
       colors: [hex(paints[0], d.helmet.colors[0]), hex(paints[1], d.helmet.colors[1])],
@@ -229,26 +298,49 @@ export function wears(outfit: Outfit, id: GearId): boolean {
 }
 /** One bit per model part that comes off with gear the pilot is not wearing. */
 export function hiddenParts(outfit = currentOutfit()) {
-  let bits = 0;
+  let bits = outfit.figure === "woman" && outfit.helmet.open ? 1 << partIndex.get("visor")! : 0;
   for (const item of gear) if (!wears(outfit, item.id)) for (const part of item.parts) bits |= 1 << partIndex.get(part)!;
   return bits;
 }
 const wornGeometry = new WeakMap<T.BufferGeometry, Map<number, T.BufferGeometry>>();
 /** The mesh without the gear left off: an extra index over the same vertices, kept for each combination. */
-export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts()) {
+export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = currentOutfit().suit, figure = currentOutfit().figure) {
   const parts = whole.getAttribute("_part"), index = whole.index;
-  if (!hidden || !parts || !index) return whole;
+  const kit = whole.getAttribute("_kit");
+  if ((!hidden && !kit) || !parts || !index) return whole;
+  const style = suit ? suits[suit] : 0;
+  // Standard outfits have no suit ID. Her helmet padding still differs.
+  const fitted = figure === "woman";
+  const key = hidden + (style * 2 + Number(fitted)) * 2 ** 32;
   let kept = wornGeometry.get(whole);
   if (!kept) wornGeometry.set(whole, (kept = new Map()));
-  let drawn = kept.get(hidden);
+  let drawn = kept.get(key);
   if (drawn) return drawn;
   const triangles: number[] = [];
+  const torso = partIndex.get("torso")!, legs = partIndex.get("legs")!, tailoring = partIndex.get("tailoring")!;
+  const covered = (hidden & (1 << partIndex.get("vest")!) ? 0 : underVest)
+    | (hidden & (1 << partIndex.get("collar")!) ? 0 : underCollar)
+    | (hidden & (1 << partIndex.get("harness")!) ? 0 : underHarness);
+  // The rigid vest is fitted to the standard torso. Use that surface beneath
+  // it so Redline's raised jacket edges cannot come through the vest panels.
+  const openJacket = style === suits.redline && !(covered & underVest);
   for (let i = 0; i < index.count; i += 3) {
-    const a = index.getX(i);
-    if (!(hidden & (1 << Math.round(parts.getX(a))))) triangles.push(a, index.getX(i + 1), index.getX(i + 2));
+    const a = index.getX(i), part = Math.round(parts.getX(a));
+    if (hidden & (1 << part)) continue;
+    const mask = kit?.getX(a);
+    if (kit && part === torso) {
+      if (!!mask !== openJacket) continue;
+    } else if (mask && mask !== headgear) {
+      if (!(mask & style) || mask & covered) continue;
+    } else if (part === tailoring && !mask && !fitted) {
+      continue; // Zero-mask fittings stay on her helmet in every outfit.
+    } else if (kit && part === legs && style & fittedLegs) {
+      continue; // The fitted trousers already cover this surface.
+    }
+    triangles.push(a, index.getX(i + 1), index.getX(i + 2));
   }
   drawn = partOf(whole, triangles);
-  kept.set(hidden, drawn);
+  kept.set(key, drawn);
   return drawn;
 }
 /** Some triangles of a mesh over its own vertices, both figures included. */
@@ -260,28 +352,41 @@ export function partOf(whole: T.BufferGeometry, triangles: number[]) {
   drawn.setIndex(triangles);
   return drawn;
 }
-export type PilotBody = Pick<Outfit, "figure" | "build" | "tailored"> & { gear?: Pick<Outfit["gear"], "vest" | "harness"> };
+export type PilotBody = Pick<Outfit, "figure" | "build" | "tailored" | "suit"> & { inSeat?: boolean; gear?: Pick<Outfit["gear"], "vest" | "harness" | "mask"> };
 /** The body in a cockpit. The cushion presses the seat and the backs of the thighs flat, as deep as the average man's,
  * so everyone sits at the same height, with the eyes and hands where the controls expect them. */
-export function seated({ figure, build, tailored, gear }: PilotBody = currentOutfit()) {
-  return { figure, tailored, gear, build: { ...build, seat: (figure === "woman" ? -1.4 : 0) - Math.max(0, build.legs) * 0.7 } };
+export function seated({ figure, build, tailored, gear, suit }: PilotBody = currentOutfit()) {
+  return { figure, tailored, gear, suit, inSeat: true, build: { ...build, seat: (figure === "woman" ? -1.4 : 0) - Math.max(0, build.legs) * 0.7 } };
 }
-export function shape(mesh: T.Mesh, { figure, build, tailored, gear }: PilotBody = currentOutfit()) {
+export function shape(mesh: T.Mesh, { figure, build, tailored, gear, suit, inSeat }: PilotBody = currentOutfit()) {
   if (!mesh.morphTargetInfluences) return;
   const amounts = [figure === "woman" ? 1 : 0, ...builds.map((size) => ("only" in size && size.only !== figure ? 0 : build[size.id])), figure === "woman" && tailored ? 1 : 0];
   amounts.forEach((amount, i) => (mesh.morphTargetInfluences![i] = amount));
   if (figure === "man") mesh.morphTargetInfluences.fill(0, amounts.length);
-  const harness = mesh.morphTargetDictionary?.harnessWithoutVest;
-  if (harness !== undefined) mesh.morphTargetInfluences[harness] = figure === "woman" && gear?.harness && !gear.vest ? 1 : 0;
+  const apply = (id: (typeof morphs)[number], on: boolean) => {
+    const index = mesh.morphTargetDictionary?.[id];
+    if (index !== undefined) mesh.morphTargetInfluences![index] = figure === "woman" && on ? 1 : 0;
+  };
+  // The visor rim is cut to fit the top of the oxygen mask. Without one, either pilot lowers it over the eyes.
+  const lowered = mesh.morphTargetDictionary?.woman;
+  if (mesh.name === "Pilot_visor" && lowered !== undefined) mesh.morphTargetInfluences[lowered] = gear?.mask ? 0 : 1;
+  apply("bareArms", suit === "offDuty");
+  apply("rolledSleeves", suit === "rose");
+  apply("harnessWithoutVest", !!gear?.harness && !gear.vest);
+  apply("fittedWebbing", !!suit && !!(suits[suit] & fittedLegs));
+  apply("jacketLap", !!inSeat && suit === "offDuty");
 }
 
 // ---- Colour ---------------------------------------------------------------
 // One set of uniforms and materials for every pilot on screen, so a change shows everywhere at once.
+export const pilotGaze = new T.Vector2();
 const uniforms = {
+  pilotGaze: { value: pilotGaze },
   pilotCamo: { value: [0, 1, 2, 3].map(() => new T.Color()) },
   pilotPattern: { value: 0 },
   pilotScale: { value: 1 },
   pilotCut: { value: 0 },
+  pilotStyle: { value: 0 },
   /** rgb, and in w: 1 where the part wears the suit's pattern, below 0 how strongly it glows. */
   pilotTint: { value: rig.parts.map(() => new T.Vector4()) },
 };
@@ -307,6 +412,24 @@ const FIXED: Record<string, string> = { head: "#141517", kneeboard: "#23262a", p
 const GLOW: Record<string, number> = { dial: 0.55, lens: 0.25, beacon: 0.35 };
 const CAMO_PARTS = ["torso", "legs"];
 const visorGlass = new T.MeshStandardMaterial({ name: "Pilot_visor", side: T.DoubleSide });
+// One skinned draw. Keep the fasteners and elastomer independent of the selected lens coating.
+visorGlass.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nattribute float _optic;\nvarying float vOptic;")
+    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvOptic = _optic;");
+  const hardware = visorHardware.map(({ id, color, rough, metal }) => `
+    else if (finish == ${id}) {
+      diffuseColor.rgb = vec3(${new T.Color(color).toArray().join(",")});
+      metalnessFactor = ${metal.toFixed(2)};
+      roughnessFactor = ${rough};
+    }`).join("");
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nvarying float vOptic;")
+    .replace("#include <metalnessmap_fragment>", `#include <metalnessmap_fragment>
+      int finish = int(vOptic + 0.5);
+      if (finish == ${optic.glass}) roughnessFactor *= 0.83;
+      ${hardware}`);
+};
 const markCanvas = typeof document === "undefined" ? null : document.createElement("canvas");
 const markTexture = markCanvas && new T.CanvasTexture(markCanvas);
 const markMaterial = new T.MeshStandardMaterial({ name: "Pilot_marks", map: markTexture, alphaTest: 0.5, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -351,6 +474,40 @@ const emblems: Record<Exclude<PatchId, "none">, (c: CanvasRenderingContext2D) =>
     for (const [x, y] of [[16, -76], [-42, 12], [-6, 12], [-18, 76], [42, -18], [6, -18]]) c.lineTo(x, y);
     c.fill();
   },
+  chevrons(c) {
+    for (const y of [-43, -13, 17]) {
+      c.beginPath();
+      for (const [x, dy] of [[-62,0],[0,26],[62,0],[62,15],[0,43],[-62,15]]) c.lineTo(x,y+dy);
+      c.fill();
+    }
+  },
+  spider(c) {
+    for (const s of [-1,1]) for (const [y,bend,tip] of [[-16,-42,-72],[-8,-19,-38],[5,13,35],[12,39,72]]) {
+      c.beginPath();
+      c.moveTo(0,y);
+      c.lineTo(s*43,bend);
+      c.lineTo(s*(Math.abs(tip)>50 ? 30 : 65),tip);
+      c.stroke();
+    }
+    for (const [y,r] of [[-15,13],[14,22]]) {
+      c.beginPath();
+      c.ellipse(0,y,r,r*1.28,0,0,2*Math.PI);
+      c.fill();
+    }
+  },
+  rose(c) {
+    c.save();
+    c.strokeStyle = "#eb4938";
+    for (let i=0;i<5;i++) {
+      c.beginPath();
+      c.moveTo(-10,0);
+      c.bezierCurveTo(-96,-39,4,-97,49,-24);
+      c.quadraticCurveTo(62,40,0,21);
+      c.stroke();
+      c.rotate(2*Math.PI/5);
+    }
+    c.restore();
+  },
   compass(c) {
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI) / 4, long = i % 2 ? 42 : 76;
@@ -382,7 +539,9 @@ function drawMarks(outfit: Outfit) {
   c.clearRect(0, 0, 512, 256);
   if (outfit.patch !== "none") {
     c.setTransform(1.2, 0, 0, 1.2, 128, 128);
-    drawPatch(c, outfit.patch, outfit.tints.vest === "camo" ? outfit.camo[1] : outfit.tints.vest, ink(outfit.tints.vest === "camo" ? outfit.camo[1] : outfit.tints.vest));
+    const cloth = outfit.tints.vest === "camo" ? outfit.camo[1] : outfit.tints.vest;
+    const embroidered = outfit.patch === "rose" || outfit.patch === "chevrons";
+    drawPatch(c, outfit.patch, embroidered ? "#212027" : cloth, embroidered ? "#e3ad58" : ink(cloth));
   }
   if (outfit.callsign) {
     // The strip on the helmet is four times as wide as it is tall; its half of the canvas is only twice.
@@ -412,6 +571,7 @@ function paint(outfit = currentOutfit()) {
   outfit.camo.forEach((hex, i) => uniforms.pilotCamo.value[i].set(hex));
   uniforms.pilotPattern.value = patterns.findIndex((p) => p.id === outfit.pattern);
   uniforms.pilotScale.value = outfit.scale;
+  uniforms.pilotStyle.value = outfit.suit ? suits[outfit.suit] : 0;
   uniforms.pilotCut.value = outfit.figure === "man" ? 0 : outfit.tailored ? 2 : 1;
   const tint = (part: string): Tint =>
     CAMO_PARTS.includes(part) ? "camo" : (FIXED[part] ?? (part === "trim" ? outfit.helmet.trim : part === "hose" ? "#202225" : (outfit.tints as Record<string, Tint | undefined>)[part]) ?? "#808080");
@@ -420,8 +580,9 @@ function paint(outfit = currentOutfit()) {
     uniforms.pilotTint.value[i].set(color.r, color.g, color.b, value === "camo" ? 1 : -(GLOW[part] ?? 0));
   });
   const glass = visors.find((v) => v.id === outfit.visor)!;
-  visorGlass.color.set(glass.color);
-  visorGlass.metalness = glass.metal;
+  const mirrored = outfit.suit === "widow" && glass.id === "smoke";
+  visorGlass.color.set(mirrored ? "#77767a" : glass.color);
+  visorGlass.metalness = mirrored ? 0.9 : glass.metal;
   visorGlass.roughness = glass.metal ? 0.14 : 0.07;
   const { finish, design, colors, emblem } = outfit.helmet, surface = finishes.find((f) => f.id === finish)!;
   colors.forEach((hex, i) => helmetUniforms.pilotShellPaint.value[i].set(hex));
@@ -676,33 +837,58 @@ function dressCloth(material: T.MeshStandardMaterial) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms, helmetUniforms);
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float _part;\nvarying float vPilotPart;\nvarying vec3 vPilotRest;\nvarying vec3 vPilotFacing;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPilotPart = _part;\nvPilotRest = position;\nvPilotFacing = normal;");
+      .replace("#include <common>", "#include <common>\nattribute float _part;\nattribute vec2 _kit;\nuniform int pilotCut;\nuniform int pilotStyle;\nvarying float vPilotTrim;\nvarying float vPilotPart;\nvarying vec3 vPilotRest;\nvarying vec3 vPilotFacing;")
+      .replace("#include <skinnormal_vertex>", `${necklineNormals}\n#include <skinnormal_vertex>`)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPilotPart = _part; vPilotTrim = _kit.y;\nvPilotRest = position;\nvPilotFacing = normal;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${CAMO}`)
+      .replace("#include <common>", `#include <common>\n${CAMO}\n${suitMaterial}`)
       .replace("#include <map_fragment>", /* glsl */ `#include <map_fragment>
         vec4 pilotPart = pilotTint[int(vPilotPart + 0.5)];
         vec3 pilotDye = pilotPart.a > 0.5 ? pilotCloth() : pilotPart.rgb;
         bool pilotOnShell = int(vPilotPart + 0.5) == ${HELMET};
         if (pilotOnShell) pilotDye = pilotShell(pilotDye);
         if (pilotCut > 0) pilotDye *= pilotPanels(int(vPilotPart + 0.5));
-        if (pilotCut == 2) pilotDye = pilotBraid(int(vPilotPart + 0.5), pilotDye);
+        int pilotId = int(vPilotPart + 0.5);
+        float suitRough = -1.0, suitMetal = 0.0;
+        vec3 suitGlow = vec3(0.0);
+        if (pilotCut == 2 && pilotStyle <= 1) pilotDye = pilotBraid(pilotId, pilotDye);
+        bool pilotFaceVisible = pilotCut > 0 && pilotId == ${rig.parts.indexOf("head")};
+        bool thighRig = pilotId == ${rig.parts.indexOf("holster")} || pilotId == ${rig.parts.indexOf("pistol")};
+        if (pilotFaceVisible) pilotDye = pilotPortrait(vPilotRest, suitRough);
+        else if (thighRig) pilotDye = pilotHolster(vPilotRest, suitRough, suitMetal, suitGlow);
+        else if (pilotId == ${rig.parts.indexOf("tailoring")} || pilotStyle > 1)
+          pilotDye = pilotSuit(pilotId, pilotDye, suitRough, suitMetal, suitGlow);
+        else if (pilotId == ${rig.parts.indexOf("head")}) pilotDye = pilotHood(vPilotRest, pilotDye, suitRough);
+        if (pilotStyle > 1 && pilotStyle != tank && pilotId == ${rig.parts.indexOf("torso")}) pilotDye = pilotArmhole(pilotDye);
         float pilotWeave = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / ${rig.neutral.toFixed(4)};
         float pilotMetal = smoothstep(0.35, 0.75, texture2D(metalnessMap, vMetalnessMapUv).b);
         diffuseColor.rgb = mix(pilotDye * pilotWeave, diffuseColor.rgb, pilotMetal);
-        bool pilotFaceVisible = pilotCut > 0 && int(vPilotPart + 0.5) == ${rig.parts.indexOf("head")};
-        if (pilotFaceVisible) diffuseColor.rgb = pilotDye;
-        bool pilotClasp = pilotCut == 2 && int(vPilotPart + 0.5) == ${rig.parts.indexOf("harness")}
+        if (pilotFaceVisible || thighRig || pilotId == ${rig.parts.indexOf("tailoring")}) diffuseColor.rgb = pilotDye;
+        bool bareSkin = pilotId == ${rig.parts.indexOf("torso")} && (
+          ((pilotStyle == tank || pilotStyle == rose) && suitRough == 0.51) ||
+          (pilotStyle == redline && abs(vPilotRest.x) < 0.135 && vPilotRest.y > 1.18 && vPilotRest.z < 0.067)
+        );
+        bool tailoredLeg = pilotId == ${rig.parts.indexOf("legs")} && (pilotStyle & ${fittedLegs}) != 0;
+        if (suitRough >= 0.0 && pilotId < 4) {
+          diffuseColor.rgb = bareSkin ? pilotDye : pilotDye * mix(1.0, pilotWeave, tailoredLeg ? 0.09 : 0.58);
+        }
+        bool pilotClasp = pilotCut == 2 && pilotStyle != ${suits.widow} && pilotStyle != ${suits.altitude} && int(vPilotPart + 0.5) == ${rig.parts.indexOf("harness")}
           && vPilotRest.z < -0.114 && abs(vPilotRest.x) < 0.024 && abs(vPilotRest.y - 1.292) < 0.027;
         if (pilotClasp) diffuseColor.rgb = vec3(0.68, 0.35, 0.095) * pilotWeave;`)
       .replace("#include <metalnessmap_fragment>", /* glsl */ `#include <metalnessmap_fragment>
-        if (pilotFaceVisible) { roughnessFactor = 0.68; metalnessFactor = 0.0; }
+        if (suitRough >= 0.0) { roughnessFactor = suitRough; metalnessFactor = suitMetal; }
         if (pilotClasp) { roughnessFactor = 0.34; metalnessFactor = 0.72; }
         if (pilotOnShell && pilotShellFinish.x >= 0.0) {
           roughnessFactor = mix(pilotShellFinish.x, roughnessFactor, pilotMetal);
           metalnessFactor = mix(pilotShellFinish.y, metalnessFactor, pilotMetal);
         }`)
-      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += pilotDye * max(-pilotPart.a, 0.0);");
+      .replace("#include <normal_fragment_maps>", `vec3 smoothPilotNormal = normal;
+        #include <normal_fragment_maps>
+        if (bareSkin || tailoredLeg || pilotFaceVisible || pilotOnShell || thighRig || pilotId == ${rig.parts.indexOf("tailoring")}) normal = smoothPilotNormal;
+        // The two sides of a collapsed cargo flap share the new outward normal.
+        if (tailoredLeg && !gl_FrontFacing) normal = -normal;`)
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += suitGlow + pilotDye * max(-pilotPart.a, 0.0);");
+    shader.fragmentShader = weaveTextiles(shader.fragmentShader);
   };
   material.customProgramCacheKey = () => "pilot-outfit";
 }

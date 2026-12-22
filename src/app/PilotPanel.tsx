@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { RotateCcw } from "lucide-react";
+import { Pause, Play, RotateCcw } from "lucide-react";
 import {
   CALLSIGN_LENGTH,
   SCALE,
@@ -19,7 +19,7 @@ import {
   patches,
   patterns,
   presetOutfit,
-  presets,
+  presetsFor,
   setOutfit,
   visors,
   wears,
@@ -48,6 +48,7 @@ const stances = [
   { id: "wave", name: "Wave" },
 ] as const;
 type Stance = (typeof stances)[number]["id"];
+const previewPose = (id: Stance, figure: Outfit["figure"]) => id === "stand" ? "locker" : standing(id, figure);
 const tinted = (id: GearId | TintId): id is GearId & TintId => id in defaultOutfit.tints;
 // Use the saved field order for both hand-authored presets and reloaded outfits.
 const outfitKey = (outfit: Outfit) => JSON.stringify(parseOutfit(outfit));
@@ -101,15 +102,18 @@ function Tint({ name, value, disabled, onChange }: { name: string; value: string
 export default function PilotPanel() {
   const host = useRef<HTMLDivElement>(null);
   const [outfit, setLocal] = useState(currentOutfit);
+  const [showSuits, setShowSuits] = useState(!!outfit.suit);
+  const { standard, suits } = presetsFor(outfit.figure);
   const other = useRef<Outfit | null>(null);
   const selected = outfitKey(outfit);
   const [section, setSection] = useState<Section>("body");
   const [stance, setStance] = useState<Stance>("stand");
+  const [paused, setPaused] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const preview = pilotPreview();
     preview.look("body", true);
-    preview.pose(standing("stand", currentOutfit().figure));
+    preview.pose("locker");
     preview.ready.catch(() => setFailed(true));
     return preview.mount(host.current!);
   }, []);
@@ -122,8 +126,9 @@ export default function PilotPanel() {
   const chooseFigure = (id: Outfit["figure"]) => {
     if (id === outfit.figure) return;
     const ready = other.current ?? (id === "woman" ? defaultWoman : defaultOutfit);
-    change({ ...ready, callsign: outfit.callsign });
-    pilotPreview().pose(standing(stance, id));
+    setShowSuits(!!ready.suit);
+    change({ ...ready, suit: ready.suit, callsign: outfit.callsign });
+    pilotPreview().pose(previewPose(stance, id));
   };
   const look = (view: PreviewView) => pilotPreview().look(view);
   const tint = (id: TintId, value: string) => change({ tints: { ...outfit.tints, [id]: value } });
@@ -169,9 +174,15 @@ export default function PilotPanel() {
           }}
         />
         {failed && <p role="alert">The pilot could not load. Close this panel and try again.</p>}
+        {stance === "stand" && !failed && (
+          <button type="button" className="pilot-idle" aria-label={paused ? "Resume idle motion" : "Pause idle motion"}
+            onClick={() => { pilotPreview().pauseIdle(!paused); setPaused(!paused); }}>
+            {paused ? <Play size={16} /> : <Pause size={16} />}
+          </button>
+        )}
         <div className="pilot-stances" role="group" aria-label="Pose">
           {stances.map(({ id, name }) => (
-            <button key={id} type="button" aria-pressed={stance === id} onClick={() => { setStance(id); pilotPreview().pose(standing(id, outfit.figure)); look("body"); }}>
+            <button key={id} type="button" aria-pressed={stance === id} onClick={() => { setStance(id); pilotPreview().pose(previewPose(id, outfit.figure)); look("body"); }}>
               {name}
             </button>
           ))}
@@ -179,9 +190,17 @@ export default function PilotPanel() {
       </div>
       <div className="pilot-controls">
         <div className="eyebrow">THE LOCKER ROOM</div>
-        <h2>Suit up.</h2>
+        <div className="pilot-title">
+          <h2>Suit up.</h2>
+          {suits.length > 0 && (
+            <div className="pilot-collections" role="group" aria-label="Outfit collection">
+              <button type="button" aria-pressed={showSuits} onClick={() => setShowSuits(true)}>Flight suits</button>
+              <button type="button" aria-pressed={!showSuits} onClick={() => setShowSuits(false)}>Standard</button>
+            </div>
+          )}
+        </div>
         <div className="pilot-presets" role="group" aria-label="Ready-made outfits">
-          {presets.map((preset) => {
+          {(showSuits && suits.length > 0 ? suits : standard).map((preset) => {
             const { name, includesBuild } = preset, ready = presetOutfit(preset, outfit);
             return (
               <button
@@ -190,9 +209,10 @@ export default function PilotPanel() {
                 aria-pressed={selected === outfitKey(ready)}
                 title={includesBuild ? "Applies the pilot’s build and outfit" : undefined}
                 onClick={() => {
-                  change(ready);
+                  change({ ...ready, suit: ready.suit });
                   if (includesBuild) {
-                    pilotPreview().pose(standing(stance, ready.figure));
+                    setShowSuits(!!ready.suit);
+                    pilotPreview().pose(previewPose(stance, ready.figure));
                     look("body");
                   }
                 }}
@@ -302,8 +322,11 @@ export default function PilotPanel() {
               )}
               <h3>Visor</h3>
               <div className="pilot-chips" role="group" aria-label="Visor">
+                {outfit.figure === "woman" && (
+                  <button type="button" aria-pressed={!!outfit.helmet.open} onClick={() => { paint({ open: true }); look("head"); }}>Open</button>
+                )}
                 {visors.map(({ id, name, color }) => (
-                  <button key={id} type="button" aria-pressed={outfit.visor === id} onClick={() => { change({ visor: id }); look("head"); }}><i style={{ background: color }} />{name}</button>
+                  <button key={id} type="button" aria-pressed={!outfit.helmet.open && outfit.visor === id} onClick={() => { change({ visor: id, helmet: { ...outfit.helmet, open: false } }); look("head"); }}><i style={{ background: color }} />{name}</button>
                 ))}
               </div>
               <h3>On the helmet</h3>
@@ -328,7 +351,8 @@ export default function PilotPanel() {
             other.current = null;
             setOutfit(null);
             setLocal(defaultOutfit);
-            pilotPreview().pose(standing(stance, defaultOutfit.figure));
+            setShowSuits(false);
+            pilotPreview().pose(previewPose(stance, defaultOutfit.figure));
           }}><RotateCcw size={14} /> Reset</button>
         </div>
       </div>

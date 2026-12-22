@@ -1,5 +1,5 @@
 // Adds the woman, size sliders and the separate Valkyrie cut to the shared pilot: bun run pilot:woman [in.glb] [out.glb]
-// Run it after scripts/refine-pilot.py. The man's own mesh, skin and textures stay as they are, and both share every bone and pose.
+// Run it after scripts/refine-pilot.py. The skin and textures stay as they are, and both share every bone and pose.
 // Standard proportions follow the US Army's ANSUR II survey (1,986 women, 4,082 men), both scaled to 1.83 m:
 // chest 5% deeper with narrower ribs, hips 10% wider, seat 8% larger round, upper arms up to 8% slimmer.
 // The sliders run from -1 to 1, serve both figures, and stay inside the 5th to 95th percentile of the survey.
@@ -7,7 +7,14 @@ import { Accessor, NodeIO } from "@gltf-transform/core";
 import { ALL_EXTENSIONS } from "@gltf-transform/extensions";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { face, refineFace } from "./pilot-face";
+import { redline, redlineTunic } from "./pilot-redline";
+import { addOptics } from "./pilot-optics";
+import { tailorTrousers } from "./pilot-trousers";
+import { addGarments } from "./pilot-garments";
+import { collar, face, helmetTrim, refineHead, tuckStrap } from "./pilot-face";
+import { polishKit } from "./pilot-helmet";
+import { shapeFigures } from "./pilot-figure";
+import { tailorHolster } from "./pilot-holster";
 import { Triangle, Vector3 } from "three";
 import { smoothstep } from "three/src/math/MathUtils.js";
 import { builds, morphs, type Build } from "../src/aircraft/pilot-outfit";
@@ -15,7 +22,7 @@ import rig from "../src/aircraft/pilot-rig.json";
 import { poseMorphs, type PoseMorph } from "../src/aircraft/pilot-skeleton";
 
 type V = [number, number, number];
-/** Never reshaped: the head and its gear, which fit the helmet. */
+/** Keep helmet fittings rigid except for the woman's face, chin strap and unmasked lens fit. */
 const KEPT = new Set(["helmet", "trim", "mask", "head", "goggles", "lens", "visor", "callsign", "watch", "dial", "strobe", "beacon"]);
 /** Hard things clipped to the vest: moved whole, never bent. */
 const HARD: Record<string, string> = { radio: "radio", flares: "flares", flareCaps: "flares" };
@@ -72,6 +79,81 @@ function alongArm(p: V) {
     if (far < best.far) best = { far, on, t: i + t };
   }
   return best;
+}
+
+/** Her bare right arm, measured inside the sleeve in millimetres. `t` runs as in `alongArm`; the middle is offset from the bones
+ * out and then aft, and the half-widths are in the same two directions. Deltoid, elbow, forearm belly, then a wrist that fits in the glove. */
+const LIMB = ([
+  [0, -29, 38, 48, 62], [0.1, -30, 38, 52, 62], [0.2, -32, 37, 51, 59], [0.32, -35, 34, 48, 53], [0.5, -31, 30, 42, 47], [0.7, -28, 25, 39, 43], [0.9, -23, 18, 36, 38], [1.05, -17, 12, 36, 37],
+  [1.2, -12, 10, 38, 38], [1.35, -8, 8, 36, 37], [1.5, -3, 4, 31, 34], [1.65, 3, 0, 26, 31], [1.8, 7, -2, 22, 29], [2, 7, -5, 21, 28],
+] as const).map(([t, out, aft, wide, deep]) => {
+  const from = new Vector3(...joint(t < 1 ? "upperarm_R" : "forearm_R")), run = new Vector3(...joint(t < 1 ? "forearm_R" : "hand_R")).sub(from);
+  const middle = from.addScaledVector(run, t < 1 ? t : t - 1), [o, a] = around(run);
+  return { t, middle: middle.addScaledVector(o, out / 1000).addScaledVector(a, aft / 1000), size: new Vector3(wide / 1000, deep / 1000, 0) };
+});
+/** The two directions across a limb that runs along `run`: outwards, then aft. */
+function around(run: Vector3) {
+  const aft = new Vector3(0, 0, 1).projectOnPlane(run).normalize();
+  return [new Vector3().crossVectors(aft, run).normalize(), aft] as const;
+}
+/** The middle, direction and size of the bare arm at `t`, on one smooth curve through every station. */
+function limbAt(t: number) {
+  const end = LIMB.findIndex((s) => s.t > t);
+  const i = end === -1 ? LIMB.length - 2 : Math.max(0, end - 1);
+  const [a, b] = [LIMB[i], LIMB[i + 1]], before = LIMB[i - 1] ?? a, after = LIMB[i + 2] ?? b, span = b.t - a.t, k = Math.min(1, Math.max(0, (t - a.t) / span));
+  const curve = (key: "middle" | "size", slope: boolean) => {
+    const [p, q] = [a[key], b[key]], into = q.clone().sub(before[key]).multiplyScalar(span / (b.t - before.t)), out = after[key].clone().sub(p).multiplyScalar(span / (after.t - a.t));
+    const [h0, h1, h2, h3] = slope ? [6 * k * k - 6 * k, 3 * k * k - 4 * k + 1, 6 * k - 6 * k * k, 3 * k * k - 2 * k] : [2 * k ** 3 - 3 * k * k + 1, k ** 3 - 2 * k * k + k, 3 * k * k - 2 * k ** 3, k ** 3 - k * k];
+    return new Vector3().addScaledVector(p, h0).addScaledVector(into, h1).addScaledVector(q, h2).addScaledVector(out, h3).divideScalar(slope ? span : 1);
+  };
+  return { middle: curve("middle", false), run: curve("middle", true), size: curve("size", false) };
+}
+/** Pockets, zips and cuffs keep this share of their depth on the bare arm: enough to hold the layers in order, too little to see. */
+const RELIEF = 0.06;
+
+/** Draw the sleeve down to the bare arm inside it. The cloth's folds go with it, and the wrist ends inside the glove. */
+function armStation(p: V, start: number) {
+  const flip = p[0] < 0 ? -1 : 1, at = new Vector3(p[0] * flip, p[1], p[2]);
+  // Slide to the station whose cross-section holds the point, so the elbow has no seam between its two bones.
+  let t = start;
+  for (let i = 0; i < 12; i++) {
+    const { middle, run } = limbAt(t);
+    t = Math.min(2, Math.max(0, t + at.clone().sub(middle).dot(run) / run.lengthSq()));
+  }
+  return { t, flip, at };
+}
+
+/** How far the bare arm has replaced the sleeve at a point. */
+const bared = (start: number, arm: number, rolled: boolean) =>
+  smoothstep(arm, 0.3, 0.95) * (rolled ? smoothstep(start, 0.56, 0.7) : smoothstep(start, 0, 0.1));
+function uncovered(p: V, arm: number, rolled: boolean): V {
+  if (!arm) return p;
+  // The ribs beside the armpit follow the arm a little, but are no part of it.
+  const start = alongArm(p).t, amount = bared(start, arm, rolled);
+  if (!amount) return p;
+  const { t, flip, at } = armStation(p, start);
+  const { middle, run, size } = limbAt(t), [out, aft] = around(run), off = at.clone().sub(middle);
+  const far = Math.hypot(off.dot(out) / size.x, off.dot(aft) / size.y) || 1;
+  const skin = middle.addScaledVector(off, (1 + RELIEF * (far - 1.25)) / far);
+  // This target is added to her standard arm, so leave out what that has already taken off the sleeve.
+  const sleeve = shaped(p, "torso", arm);
+  return [skin.x * flip, skin.y, skin.z].map((v, k) => p[k] + (v - sleeve[k]) * amount) as V;
+}
+
+/** The bare arm's own facing. The sleeve's would keep the shading of pockets and hems that are no longer there. */
+function uncoveredFacing(p: V, n: V, arm: number, rolled: boolean): V {
+  const start = alongArm(p).t, amount = bared(start, arm, rolled);
+  if (!amount) return n;
+  const { t, flip, at } = armStation(p, start);
+  const { middle, run } = limbAt(t), [out, aft] = around(run), off = at.sub(middle), angle = Math.atan2(off.dot(aft), off.dot(out));
+  const skin = (station: number, turn: number) => {
+    const { middle, run, size } = limbAt(station), [out, aft] = around(run), scale = 1 / Math.hypot(Math.cos(turn) / size.x, Math.sin(turn) / size.y);
+    return middle.addScaledVector(out, Math.cos(turn) * scale).addScaledVector(aft, Math.sin(turn) * scale);
+  };
+  const face = skin(t + 0.01, angle).sub(skin(t - 0.01, angle)).cross(skin(t, angle + 0.01).sub(skin(t, angle - 0.01))).normalize();
+  if (face.dot(off) < 0) face.negate();
+  face.x *= flip;
+  return new Vector3(...n).lerp(face, amount).normalize().toArray();
 }
 
 function smallerHand(p: V): V {
@@ -185,20 +267,28 @@ export function shaped(p: V, part: string, arm: number, more = AVERAGE, fitGear 
  * helmet and lower legs fixed. The pocket hardware follows its attachment point. */
 function tailored([x, y, z]: V, part: string, arm: number): V {
   const trunk = (1 - arm) ** 2 * (1 - smoothstep(Math.abs(x), 0.23, 0.31));
-  const waist = bell(y - 1.153, y < 1.153 ? 0.072 : 0.052);
+  const waist = bell(y - 1.153, y < 1.153 ? 0.081 : 0.052);
   const hips = bell(y - 0.963, 0.088);
   const chest = bell(y - 1.332, 0.07);
   const front = smoothstep(-z, 0, 0.08);
   // Leave slack at the armhole for the raised-arm pose.
   const armhole = smoothstep(y, 1.17, 1.236) * smoothstep(Math.abs(x), 0.09, 0.14) * bell(z, 0.07);
-  const width = (0.187 * waist + 0.082 * chest) * (1 - armhole) + 0.182 * hips;
+  const width = (0.179 * waist + 0.082 * chest) * (1 - armhole) + 0.182 * hips;
   // Keep the carrier's padded back against the seat, even with the suit drawn in.
   const back = part === "vest" || part === "harness" ? 0.08 : 0.182;
   const depth = 0.218 * waist + 0.106 * hips * front + back * chest * (1 - front);
   const lift = 0.021 * front * bell(y - 1.295, 0.086);
   // The waist strap bridges the vest hem instead of pinching into the belt.
   const belt = part === "harness" ? bell(y - 1.188, 0.038) * smoothstep(Math.abs(x), 0.026, 0.09) : 0;
-  return [x - x * (width - 0.034 * belt) * trunk, y + lift * trunk, z - (z - 0.022) * (depth - 0.081 * belt) * trunk];
+  // Lower the square shoulder cap and taper its outside edge. Fade before
+  // the armpit so reaching up keeps the gusset and the original joint centre.
+  const cap = (part === "torso" || part === "patch") ? smoothstep(Math.abs(x), 0.132, 0.244)
+    * smoothstep(y, 1.355, 1.477) * (1 - smoothstep(Math.abs(x), 0.254, 0.316)) : 0;
+  return [
+    x - x * (width - 0.034 * belt) * trunk - Math.sign(x) * 0.012 * cap,
+    y + lift * trunk - 0.008 * cap,
+    z - (z - 0.022) * (depth - 0.081 * belt) * trunk,
+  ];
 }
 
 /** Take up the space normally filled by the padded vest. Leave the leg loops alone. */
@@ -227,6 +317,12 @@ function lifted([x, y, z]: V, control: PoseMorph, arm: number): V {
     * bell(y - form.y, upper ? 0.075 : 0.067) * facing * (1 - arm) ** 2;
   const lift = weight * (upper ? 0.014 : 0.018);
   return [x, y + lift, z + (upper ? 1 : -1) * lift * (y - form.y) / 0.115];
+}
+
+/** Without the oxygen mask the lower rim can sit below the eyes. Hold the brow and both pivots fixed. */
+function lowerVisor([x, y, z]: V): V {
+  const drop = 0.021 * (1 - smoothstep(y, 1.68, 1.742)) * smoothstep(-z, 0.07, 0.132);
+  return [x, y - drop, z];
 }
 
 const STEP = 1e-3;
@@ -261,15 +357,27 @@ function sewnOn(points: V[], parts: string[], sewn: (i: number) => boolean, inde
 }
 
 const asset = fileURLToPath(new URL("../public/assets/pilot/fighter-pilot.glb", import.meta.url));
+const marked = fileURLToPath(new URL("../output/pilot-wardrobe/marked.glb", import.meta.url));
 export async function shapeWoman(input: string, output: string) {
+  if (resolve(output) === marked) throw new Error("Keep the marked pilot for future edits. Run bun run pilot:woman with no arguments or give a separate output file.");
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS), doc = await io.read(input), root = doc.getRoot(), buffer = root.listBuffers()[0];
+  if (!root.listMeshes().some((mesh) => mesh.listPrimitives().some((p) => p.getAttribute("_SEWN")))) {
+    throw new Error("Expected the marked Blender export from refine-pilot.py. See docs/aircraft/PILOT_RIG.md.");
+  }
   let moved = 0;
   for (const node of root.listNodes()) {
     const mesh = node.getMesh(), joints = node.getSkin()?.listJoints().map((j) => j.getName());
     if (!mesh || !joints) continue;
     for (const primitive of mesh.listPrimitives()) {
       for (const target of primitive.listTargets()) target.dispose();
-      if (primitive.getAttribute("_SEWN")) refineFace(primitive);
+      if (primitive.getAttribute("_PART")!.getScalar(0) === rig.parts.indexOf("visor")) addOptics(doc, primitive);
+      if (primitive.getAttribute("_SEWN")) {
+        refineHead(primitive);
+        tuckStrap(primitive);
+        polishKit(primitive);
+      }
+      const finishHolster = primitive.getAttribute("_SEWN") ? tailorHolster(primitive) : null;
+      const tunic = finishHolster ? redlineTunic(primitive) : Infinity;
       const read = (name: string) => primitive.getAttribute(name)!, positions = read("POSITION"), normals = read("NORMAL"), count = positions.getCount();
       const points = Array.from({ length: count }, (_, i) => positions.getElement<V>(i, [0, 0, 0])), parts = Array.from({ length: count }, (_, i) => rig.parts[Math.round(read("_PART").getScalar(i))]);
       const centres = new Map<string, V>();
@@ -285,33 +393,51 @@ export async function shapeWoman(input: string, output: string) {
       for (const [target, before, after] of steps) {
         // Keep the shared targets (including their normals) identical for the man.
         const fitGear = target === "woman" || target === "bust";
+        const sleeves = target === "bareArms" || target === "rolledSleeves";
         const control = isPoseMorph(target) ? target : null;
         const dp = new Float32Array(count * 3), dn = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) {
+        const accessory = target === "fittedWebbing" || target === "jacketLap";
+        for (let i = 0; !accessory && i < count; i++) {
           const p = points[i], part = parts[i], hard = centres.get(HARD[part]);
           if (target === "harnessWithoutVest" && part !== "harness") continue;
+          if (sleeves && part !== "torso") continue;
           const sculpt = part === "head" && target === "woman";
-          if ((!sculpt && KEPT.has(part)) || ((target === "valkyrie" || control) && (part === "gloves" || part === "boots" || part === "patch"))) continue;
+          const strap = part === "trim" && target === "woman";
+          const visor = part === "visor" && target === "woman";
+          if ((!sculpt && !strap && !visor && KEPT.has(part)) || ((target === "valkyrie" || control) && (part === "gloves" || part === "boots" || (control && part === "patch")))) continue;
           const index = read("JOINTS_0").getElement(i, []), weight = read("WEIGHTS_0").getElement(i, []), arm = hard ? 0 : Math.min(1, index.reduce((sum, j, k) => sum + (ARM.test(joints[j]) ? weight[k] : 0), 0));
           const n = normals.getElement<V>(i, [0, 0, 0]), at = hard ?? p;
           const move = (q: V, sliders: Build) => {
+            if (sleeves) return uncovered(q, arm, target === "rolledSleeves");
             if (sculpt) return face(q);
+            if (strap) return helmetTrim(q);
+            if (visor) return lowerVisor(q);
             if (control) return lifted(q, control, arm);
             if (target === "valkyrie") return tailored(q, part, arm);
             if (target === "harnessWithoutVest") return harnessWithoutVest(q);
-            return shaped(q, part, arm, sliders, fitGear);
+            const base = shaped(q, part, arm, sliders, fitGear);
+            if (target === "woman" && part === "torso" && q[1] > 1.485) return collar(base);
+            if (i < tunic || target !== "woman") return base;
+            const opened = redline(q);
+            return base.map((v, k) => v + opened[k] - q[k]) as V;
           };
           const from = before ? move(at, before) : at;
           const to = move(at, after).map((v, k) => v + (fitGear ? CLEAR[HARD[part]]?.[k] ?? 0 : 0));
           if (Math.hypot(...to.map((v, k) => v - from[k])) < (before ? 1.5e-4 : 2e-5)) continue; // Too little to see, and every point kept is a download.
           moved++;
-          const faces = (sliders: Build | null) => (hard || !sliders ? n : facing(p, n, (q) => move(q, sliders))), was = faces(before), now = faces(after);
+          const faces = (sliders: Build | null) => (hard || !sliders ? n : sleeves ? uncoveredFacing(p, n, arm, target === "rolledSleeves") : facing(p, n, (q) => move(q, sliders))), was = faces(before), now = faces(after);
           for (let k = 0; k < 3; k++) { dp[i * 3 + k] = to[k] - from[k]; dn[i * 3 + k] = now[k] - was[k]; }
         }
         for (const [i, { corners, shares }] of under) for (let k = 0; k < 3; k++) dp[i * 3 + k] = corners.reduce((sum, c, j) => sum + shares[j] * dp[c * 3 + k], 0);
         const delta = (name: string, array: Float32Array<ArrayBuffer>) => doc.createAccessor(name).setType(Accessor.Type.VEC3).setArray(array).setSparse(true).setBuffer(buffer);
         primitive.addTarget(doc.createPrimitiveTarget(target).setAttribute("POSITION", delta(target, dp)).setAttribute("NORMAL", delta(`${target}-normal`, dn)));
       }
+      if (mark) {
+        addGarments(doc, primitive, joints, tunic);
+        finishHolster?.(primitive.getAttribute("_KIT")!);
+        tailorTrousers(primitive);
+      }
+      shapeFigures(primitive, joints, (p, arm, target) => arm ? bared(alongArm(p).t, arm, target === "rolledSleeves") : 0);
       // The importer's second and third UV and colour sets, which no material reads.
       for (const spare of ["TEXCOORD_1", "TEXCOORD_2", "COLOR_1", "COLOR_2"]) primitive.setAttribute(spare, null);
     }
@@ -319,7 +445,7 @@ export async function shapeWoman(input: string, output: string) {
   }
   for (const accessor of root.listAccessors()) if (accessor.listParents().every((parent) => parent === root)) accessor.dispose();
   const triangles = root.listMeshes().flatMap((mesh) => mesh.listPrimitives()).reduce((n, p) => n + p.getIndices()!.getCount() / 3, 0);
-  if (triangles > 120_000) throw new Error(`Pilot exceeds the 120,000 triangle budget (${triangles})`);
+  if (triangles > rig.triangleBudget) throw new Error(`Pilot exceeds the ${rig.triangleBudget} triangle budget (${triangles})`);
   await io.write(output, doc);
   if (resolve(output) === asset && triangles !== rig.triangles) {
     const file = Bun.file(new URL("../src/aircraft/pilot-rig.json", import.meta.url));
@@ -329,5 +455,8 @@ export async function shapeWoman(input: string, output: string) {
 }
 
 if (import.meta.main) {
-  console.log(JSON.stringify(await shapeWoman(process.argv[2] ?? asset, process.argv[3] ?? process.argv[2] ?? asset)));
+  // Keep the marked source so successive shape edits always start on the same topology.
+  const input = process.argv[2] ?? marked;
+  if (!(await Bun.file(input).exists())) throw new Error(`Missing ${input}. Run refine-pilot.py as described in docs/aircraft/PILOT_RIG.md.`);
+  console.log(JSON.stringify(await shapeWoman(input, process.argv[3] ?? process.argv[2] ?? asset)));
 }

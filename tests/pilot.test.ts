@@ -7,14 +7,13 @@ import { faces } from "../scripts/fit/geometry";
 import { load, state } from "../scripts/fit/load";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
 import { measurePilotSeats } from "../scripts/measure-pilot-seats";
-import type { AircraftId } from "../src/aircraft/aircraft";
 import { ANKLE_FROM_BALL, gripTarget, Pilot, pilotSeats, wristOffset } from "../src/aircraft/pilot";
 import { averageBuild, defaultOutfit, setOutfit, wornOf } from "../src/aircraft/pilot-outfit";
 import seats from "../src/aircraft/pilot-seats.json";
 import rig from "../src/aircraft/pilot-rig.json";
 
 const model = () => loadGeometryOnly(new URL("../public/assets/pilot/fighter-pilot.glb", import.meta.url));
-const ids: AircraftId[] = ["finch", "heron", "f15c", "peregrine", "stormbird", "aurelia", "tomcat"];
+const ids = ["finch", "heron", "f15c", "peregrine", "stormbird", "aurelia", "tomcat"] as const;
 
 test("the pilot model is rigged, skinned and light enough for every aircraft", async () => {
   const { scene } = await model();
@@ -31,7 +30,8 @@ test("the pilot model is rigged, skinned and light enough for every aircraft", a
   // The body, the visor, and the patches and callsign.
   expect(skinned).toBe(3);
   expect(triangles).toBe(rig.triangles);
-  expect(triangles).toBeLessThanOrEqual(120_000);
+  expect(rig.triangleBudget).toBe(300_000);
+  expect(triangles).toBeLessThanOrEqual(rig.triangleBudget);
 });
 
 test("measured seat positions match the current cockpit and aircraft models", async () => {
@@ -209,7 +209,8 @@ for (const id of ["f15c", "peregrine"] as const)
   test(`${id}: the woman's gear stays within the stick contact limit at maximum size`, async () => {
     const { pilot, group, scene, driver } = await load(id);
     try {
-      setOutfit({ ...defaultOutfit, ...bodies.largestWoman });
+      const { figure, build } = bodies.largestWoman;
+      setOutfit({ ...defaultOutfit, figure, build });
       const stick = scene.getObjectByName("Stick")!;
       // The grip sweeps past the hose and collar between the standard endpoints.
       const pull = poses.filter(({ c }) => c.pitch === 1);
@@ -242,7 +243,7 @@ test("every body sits in the cushion as the average man does", async () => {
     group.updateMatrixWorld(true);
     const hips = pilot.locate("hips"), strips = Array<number>(10).fill(Infinity);
     pilot.root.traverse((node) => {
-      if (node instanceof T.SkinnedMesh) for (const i of new Set(node.geometry.index!.array)) {
+      if (node instanceof T.SkinnedMesh) for (const i of new Set<number>(node.geometry.index!.array)) {
         const p = node.getVertexPosition(i, new T.Vector3()).applyMatrix4(node.matrixWorld), strip = Math.floor((hips.z + 0.08 - p.z) / 0.025);
         if (strip >= 0 && strip < strips.length && Math.abs(p.x - hips.x) < 0.19) strips[strip] = Math.min(strips[strip], p.y);
       }

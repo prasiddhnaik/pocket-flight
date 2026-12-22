@@ -2,7 +2,7 @@
 // Fails when the model and src/aircraft/pilot-rig.json disagree, a joint turns the wrong way, or a pose tears the mesh.
 import * as T from "three";
 import rig from "../src/aircraft/pilot-rig.json";
-import { averageBuild, morphs, presets, shape, type Build, type PilotBody } from "../src/aircraft/pilot-outfit";
+import { averageBuild, flightSuits, morphs, seated, shape, type Build, type PilotBody } from "../src/aircraft/pilot-outfit";
 import { joints, PilotSkeleton, poses, type JointName, type PilotPose } from "../src/aircraft/pilot-skeleton";
 import { loadGeometryOnly } from "./geometry-loader";
 
@@ -36,7 +36,7 @@ const SLIP = 20;
 const LOOSE = 0.025;
 
 const every = (size: number) => Object.fromEntries(Object.keys(averageBuild).map((id) => [id, size])) as Build;
-/** Both figures with the sliders centred and at either end, plus the fitted preset. */
+/** Both figures with the sliders centred and at either end, plus every flight suit and the folded jacket in the seat. */
 export const bodies: Record<string, PilotBody> = {
   man: { figure: "man", build: averageBuild },
   smallestMan: { figure: "man", build: every(-1) },
@@ -44,7 +44,8 @@ export const bodies: Record<string, PilotBody> = {
   woman: { figure: "woman", build: averageBuild },
   smallestWoman: { figure: "woman", build: every(-1) },
   largestWoman: { figure: "woman", build: every(1) },
-  valkyrie: presets.find(({ name }) => name === "Valkyrie")!.outfit,
+  ...Object.fromEntries(flightSuits.map(({ outfit }) => [outfit.suit!, outfit])),
+  seatedOffDuty: seated(flightSuits.find(({ outfit }) => outfit.suit === "offDuty")!.outfit),
   smallestValkyrie: { figure: "woman", build: every(-1), tailored: true },
   largestValkyrie: { figure: "woman", build: every(1), tailored: true },
 };
@@ -81,7 +82,7 @@ export async function checkPilotRig(file = new URL("../public/assets/pilot/fight
     for (let i = 0; i < weights.count; i++) if (Math.abs(weights.getX(i) + weights.getY(i) + weights.getZ(i) + weights.getW(i) - 1) > 0.01) loose++;
     if (loose) problems.push(`${name} has ${loose} vertices whose weights do not add up to 1`);
   }
-  if (triangles > 120_000) problems.push(`${triangles} triangles exceed the 120,000 pilot budget`);
+  if (triangles > rig.triangleBudget) problems.push(`${triangles} triangles exceed the ${rig.triangleBudget} pilot budget`);
   if (triangles !== rig.triangles) problems.push(`${triangles} triangles, pilot-rig.json says ${rig.triangles}`);
 
   for (const [name, key, watched, axis, sign] of turns) {

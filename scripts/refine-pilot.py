@@ -1,4 +1,4 @@
-"""Refines the shared pilot for the outfit panel: public/assets/pilot/fighter-pilot.glb and src/aircraft/pilot-rig.json.
+"""Prepares the marked pilot for pilot:woman and records the shared rig in src/aircraft/pilot-rig.json.
 
 Run with: blender --background --factory-startup --python scripts/refine-pilot.py -- <base.glb> [out.glb]
 <base.glb> is the output of scripts/build-pilot.py. The copy this was authored on is in git:
@@ -25,7 +25,7 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "public/assets/pilot/fighter-pilot.glb"
+OUT = ROOT / "output/pilot-wardrobe/marked.glb"
 RIG = ROOT / "src/aircraft/pilot-rig.json"
 WIDTH, HEIGHT = 4096, 2048
 CELLS = {
@@ -35,7 +35,7 @@ CELLS = {
 }
 # The order is the _PART number, shared with src/aircraft/pilot-outfit.ts through pilot-rig.json.
 PARTS = ["torso", "legs", "gloves", "boots", "vest", "harness", "collar", "helmet", "trim", "mask", "hose", "head", "kneeboard", "paper", "goggles", "lens", "visor", "patch", "callsign",
-         "holster", "pistol", "radio", "flares", "flareCaps", "knife", "knifeGrip", "watch", "dial", "strobe", "beacon", "vestZip"]
+         "holster", "pistol", "radio", "flares", "flareCaps", "knife", "knifeGrip", "watch", "dial", "strobe", "beacon", "vestZip", "tailoring"]
 FLAT = ("kneeboard", "paper", "lens", "holster", "pistol", "radio", "knife", "knifeGrip", "strobe")
 PART = {name: i for i, name in enumerate(PARTS)}
 # Per cell: how much of the woven detail survives, the target roughness, and whether bare metal is kept.
@@ -45,7 +45,7 @@ CLOTH = {
     "HELMET": (0.35, 0.3, False), "MASK": (0.6, 0.58, False), "VISOR": (0.5, 0.45, False), "HOSE": (0.6, 0.45, True),
 }
 NEUTRAL = 0.18
-MAX_TRIANGLES = 120_000
+MAX_TRIANGLES = json.loads(RIG.read_text())["triangleBudget"]
 # Reproduce the shared base mesh. Extra capacity is available for authored detail.
 SMOOTHING_TARGET = 49_900
 # The left hand seen square on to its back, in metres from HAND_CENTRE: knuckle and tip of each finger.

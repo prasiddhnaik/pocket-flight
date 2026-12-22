@@ -218,7 +218,8 @@ def main(source):
     )
     eye = place @ Vector(EYE)
     # Game axes: x right, y up, z aft.
-    RIG.write_text(json.dumps({"eye": [round(eye.x, 4), round(eye.z, 4), round(-eye.y, 4)], "height": HEIGHT, "triangles": triangles}, indent=1) + "\n")
+    budget = json.loads(RIG.read_text())["triangleBudget"]
+    RIG.write_text(json.dumps({"eye": [round(eye.x, 4), round(eye.z, 4), round(-eye.y, 4)], "height": HEIGHT, "triangleBudget": budget, "triangles": triangles}, indent=1) + "\n")
     print("PILOT", json.dumps({"triangles": triangles, "bones": len(bones()), "metresPerUnit": round(s, 5), "bytes": OUT.stat().st_size}))
 
 

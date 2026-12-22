@@ -1,11 +1,12 @@
+import { bake } from "./bake";
 import { parseOutfit, setOutfit, type Outfit } from "../../src/aircraft/pilot-outfit";
-import type { PilotPose, PoseName } from "../../src/aircraft/pilot-skeleton";
-import { PilotPreview, type PreviewView } from "../../src/app/pilot-preview";
+import { PilotPreview, type PreviewPose, type PreviewView } from "../../src/app/pilot-preview";
 
-export type Shot = { label: string; outfit: Outfit; pose: PoseName | PilotPose; view: PreviewView; turn: number };
+export type Shot = { label: string; outfit: Outfit; pose: PreviewPose; view: PreviewView; turn: number };
 declare global {
-  interface Window { shoot(shots: Shot[], width: number, height: number, columns: number): Promise<string> }
+  interface Window { bake: typeof bake; shoot(shots: Shot[], width: number, height: number, columns: number): Promise<string> }
 }
+window.bake = bake;
 window.shoot = async (shots, width, height, columns) => {
   const host = document.createElement("div");
   host.style.cssText = `width:${width}px;height:${height}px`;

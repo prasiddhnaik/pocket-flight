@@ -6,6 +6,7 @@ import { JET_CENTER, JET_SCALE, type AircraftId } from "../src/aircraft/aircraft
 import { STORMBIRD_CENTER } from "../src/aircraft/stormbird/stormbird-config";
 import { aureliaFlightOffsetY } from "../src/aircraft/aurelia/flight-model";
 import { cockpitSpecs } from "../src/aircraft/cockpit-specs";
+import type { pilotSeats } from "../src/aircraft/pilot";
 
 type V = [number, number, number];
 type Q = [number, number, number, number];
@@ -135,7 +136,7 @@ export async function measurePilotSeats() {
     stormbird: await cockpit("stormbird"),
     aurelia: await cockpit("aurelia"),
     tomcat: await tomcat(),
-  } satisfies Record<AircraftId, MeasuredSeat>;
+  } satisfies Record<keyof typeof pilotSeats, MeasuredSeat>;
 }
 
 if (import.meta.main) {

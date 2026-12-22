@@ -956,9 +956,11 @@ export class PocketFlight {
     const load = this.vfxVelocity.dot(this.vfxUp) / 9.81;
     this.vfxLoad = p.grounded ? 1 : Math.abs(load);
     // Keep the signed load and touchdown impulse even when wing vapour is off.
-    if (!this.reducedMotion && currentOutfit().figure === "woman")
+    const outfit = currentOutfit();
+    if (!this.reducedMotion && outfit.figure === "woman") {
+      this.pilotMotion.harness = outfit.gear.harness;
       this.pilotMotion.step(STEP, load, (p.angularVelocity.z - rollRate) / STEP);
-    else this.pilotMotion.reset();
+    } else this.pilotMotion.reset();
     this.vfx.step(STEP, this.vfxInput());
     this.updateMission(this.previousPosition);
   }

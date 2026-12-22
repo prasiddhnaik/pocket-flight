@@ -139,18 +139,28 @@ export function shaped(p: V, part: string, arm: number, more = AVERAGE, fitGear 
       const clasp = bell(y - 1.307, 0.054) * centre;
       const shoulder = bell(y - 1.423, 0.059);
       const front = smoothstep(ahead, 0.015, 0.075);
-      nz -= front * ((0.017 + 0.013 * more.bust) * clasp + (0.004 - 0.001 * more.bust) * shoulder);
+      nz -= front * ((0.019 + 0.013 * more.bust) * clasp + (0.005 - 0.001 * more.bust) * shoulder);
       nz -= snug * centre * (0.010 * bell(y - 1.28, 0.04) + 0.004 * bell(y - 1.05, 0.055));
       nz += front * (0.005 + 0.004 * more.bust) * bell(y - 1.204, 0.033) * bell(x, 0.079);
       // Draw the risers into the hollow of the back and wrap the leg loops under the seat.
       const back = smoothstep(-ahead, 0.056, 0.139);
       const outer = smoothstep(Math.abs(x), 0.108, 0.178);
       nx -= Math.sign(x) * 0.012 * outer * bell(y - 0.822, 0.065);
-      // Long spans across the hips need clearance between their widely spaced ends.
+      // Snug the rear risers against the hips. The centre loop bridges both thighs,
+      // so draw its middle forward without narrowing the buckles at either end.
       const rise = smoothstep(Math.abs(x), 0.046, 0.09);
-      nz += back * (0.023 * bell(y - 1.096, 0.046) - 0.018 * rise * bell(y - 0.991, 0.071)
-        + 0.034 * bell(y - 0.818, 0.049) + 0.011 * bell(y - 0.893, 0.039));
-      nz -= front * (0.011 * bell(y - 0.828, 0.041) - 0.012 * bell(y - 0.876, 0.042) - 0.012 * bell(y - 0.978, 0.051));
+      const hip = bell(y - 0.991, 0.071) * rise;
+      const outerStrap = smoothstep(-ahead, 0.138, 0.16);
+      nx -= Math.sign(x) * back * 0.005 * hip * outerStrap;
+      nz += back * (0.027 * bell(y - 1.096, 0.046) - (0.022 - 0.012 * outerStrap) * hip
+        + 0.010 * bell(y - 0.968, 0.021) * smoothstep(-ahead, 0.133, 0.148) * rise
+        + 0.034 * bell(y - 0.818, 0.049) + 0.009 * bell(y - 0.893, 0.039)
+        + 0.052 * bell(y - 0.824, 0.032) * bell(x, 0.046) * outerStrap
+        + 0.014 * bell(y - 0.744, 0.028) * smoothstep(-ahead, 0.11, 0.127));
+      // Keep the front tails flat against the belt and the diagonal straps on the thighs.
+      nz -= front * (0.018 * centre * bell(y - 1.054, 0.043) * smoothstep(ahead, 0.138, 0.16)
+        + (0.010 + 0.012 * smoothstep(ahead, 0.099, 0.114)) * bell(y - 0.843, 0.043)
+        - 0.017 * bell(y - 0.977, 0.052) + 0.009 * bell(y - 0.958, 0.023) * bell(x, 0.03));
     }
   }
   // Round each leg's own bones, from the top of the boot to the hip. The inside gives less, or the thighs would meet.
@@ -189,6 +199,20 @@ function tailored([x, y, z]: V, part: string, arm: number): V {
   // The waist strap bridges the vest hem instead of pinching into the belt.
   const belt = part === "harness" ? bell(y - 1.188, 0.038) * smoothstep(Math.abs(x), 0.026, 0.09) : 0;
   return [x - x * (width - 0.034 * belt) * trunk, y + lift * trunk, z - (z - 0.022) * (depth - 0.081 * belt) * trunk];
+}
+
+/** Take up the space normally filled by the padded vest. Leave the leg loops alone. */
+function harnessWithoutVest([x, y, z]: V): V {
+  const belt = smoothstep(y, 1.078, 1.156) * (1 - smoothstep(y, 1.207, 1.27));
+  const shoulder = smoothstep(y, 1.394, 1.52);
+  const front = smoothstep(-z, 0.01, 0.084) * smoothstep(y, 1.078, 1.17);
+  const back = smoothstep(z, 0.02, 0.14) * smoothstep(y, 1.083, 1.15);
+  return [
+    x * (1 - 0.136 * belt - 0.052 * shoulder),
+    y - 0.013 * shoulder,
+    z + front * (0.016 + 0.005 * belt - 0.003 * shoulder)
+      - back * (0.011 + 0.016 * smoothstep(y, 1.19, 1.23)),
+  ];
 }
 
 const isPoseMorph = (name: string): name is PoseMorph => poseMorphs.some((key) => key === name);
@@ -257,7 +281,7 @@ export async function shapeWoman(input: string, output: string) {
       primitive.setAttribute("_SEWN", null);
       // Only the size sliders are deltas from the average. Other targets start at rest.
       const steps = morphs.map((name): [string, Build | null, Build] =>
-        name === "woman" || name === "valkyrie" || isPoseMorph(name) ? [name, null, AVERAGE] : [name, AVERAGE, { ...AVERAGE, [name]: 1 }]);
+        name in AVERAGE ? [name, AVERAGE, { ...AVERAGE, [name]: 1 }] : [name, null, AVERAGE]);
       for (const [target, before, after] of steps) {
         // Keep the shared targets (including their normals) identical for the man.
         const fitGear = target === "woman" || target === "bust";
@@ -265,6 +289,7 @@ export async function shapeWoman(input: string, output: string) {
         const dp = new Float32Array(count * 3), dn = new Float32Array(count * 3);
         for (let i = 0; i < count; i++) {
           const p = points[i], part = parts[i], hard = centres.get(HARD[part]);
+          if (target === "harnessWithoutVest" && part !== "harness") continue;
           const sculpt = part === "head" && target === "woman";
           if ((!sculpt && KEPT.has(part)) || ((target === "valkyrie" || control) && (part === "gloves" || part === "boots" || part === "patch"))) continue;
           const index = read("JOINTS_0").getElement(i, []), weight = read("WEIGHTS_0").getElement(i, []), arm = hard ? 0 : Math.min(1, index.reduce((sum, j, k) => sum + (ARM.test(joints[j]) ? weight[k] : 0), 0));
@@ -273,6 +298,7 @@ export async function shapeWoman(input: string, output: string) {
             if (sculpt) return face(q);
             if (control) return lifted(q, control, arm);
             if (target === "valkyrie") return tailored(q, part, arm);
+            if (target === "harnessWithoutVest") return harnessWithoutVest(q);
             return shaped(q, part, arm, sliders, fitGear);
           };
           const from = before ? move(at, before) : at;

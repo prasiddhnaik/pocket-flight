@@ -21,18 +21,30 @@ export function pilotFlex(offsets: PilotOffsets, base: Lift = {}) {
 export class PilotMotion {
   readonly offsets = zero();
   private readonly velocity = zero();
+  harness = false;
+
+  /** The webbing limits secondary motion without changing the authored pose. */
+  private get travel() {
+    return this.harness ? 0.35 : 1;
+  }
 
   reset() {
     this.offsets.fill(0);
     this.velocity.fill(0);
   }
 
+  private impulse(i: number, kick: number) {
+    const limit = 22 * this.travel;
+    this.velocity[i] = MathUtils.clamp(this.velocity[i] + this.travel * kick, -limit, limit);
+  }
+
   /** Keep the previous contour for an instant when a limb changes pose. */
   changePose(before: Lift, after: Lift, rise: number) {
+    const limit = 0.85 * this.travel;
     for (const [i, key] of poseMorphs.entries()) {
       const lag = (before[key] ?? 0) - (after[key] ?? 0);
-      this.offsets[i] = MathUtils.clamp(this.offsets[i] + lag, -0.85, 0.85);
-      this.velocity[i] = MathUtils.clamp(this.velocity[i] - rise * (i < 2 ? 12 : 18), -22, 22);
+      this.offsets[i] = MathUtils.clamp(this.offsets[i] + this.travel * lag, -limit, limit);
+      this.impulse(i, -rise * (i < 2 ? 12 : 18));
     }
   }
 
@@ -41,7 +53,7 @@ export class PilotMotion {
     const kick = MathUtils.clamp(radians * 22, -10, 10);
     for (let i = 0; i < 4; i++) {
       const side = i % 2 ? 1 : -1;
-      this.velocity[i] = MathUtils.clamp(this.velocity[i] + side * kick * (i < 2 ? 1 : -0.8), -22, 22);
+      this.impulse(i, side * kick * (i < 2 ? 1 : -0.8));
     }
   }
 
@@ -53,10 +65,11 @@ export class PilotMotion {
     const lateral = Number.isFinite(roll) ? roll * 0.085 / 9.81 : 0;
     let moving = false;
     for (let i = 0; i < 4; i++) {
-      const bust = i < 2, limit = seated ? (bust ? 0.58 : 0.10) : 0.9;
+      const bust = i < 2, limit = this.travel * (seated ? (bust ? 0.58 : 0.10) : 0.9);
       const forcing = vertical + (i % 2 ? -lateral : lateral);
-      const target = MathUtils.clamp(forcing * (bust ? 0.28 : 0.055), -limit, limit);
-      const decay = bust ? 6.8 : seated ? 11 : 5.8, frequency = bust ? 21 : seated ? 26 : 17;
+      const target = MathUtils.clamp(this.travel * forcing * (bust ? 0.28 : 0.055), -limit, limit);
+      const decay = (bust ? 6.8 : seated ? 11 : 5.8) * (this.harness ? 1.7 : 1);
+      const frequency = bust ? 21 : seated ? 26 : 17;
       const x = this.offsets[i] - target, v = this.velocity[i];
       const fade = Math.exp(-decay * dt), c = Math.cos(frequency * dt), s = Math.sin(frequency * dt) / frequency;
       const next = target + fade * (x * c + (v + decay * x) * s);

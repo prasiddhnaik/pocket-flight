@@ -169,6 +169,48 @@ test("Valkyrie keeps its fitted cut when saved and seated, and only applies it t
     const next = presetOutfit(preset, saved);
     expect(next).toMatchObject({ figure: "woman", build: pilot.build, callsign: "ECHO" });
     expect(next.tailored).toBe(preset.name === "Valkyrie");
+    expect(next.gear.harness).toBe(true);
+  }
+});
+
+test("the harness defaults on, respects saved choices and tightens when the vest comes off", async () => {
+  expect(parseOutfit({ figure: "woman" }).gear.harness).toBe(true);
+  const suit = parseOutfit({ ...defaultWoman, gear: { vest: false, harness: true } });
+  const removed = parseOutfit({ ...suit, gear: { vest: false, harness: false } });
+  expect(removed.gear.harness).toBe(false);
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const fit = mesh.morphTargetDictionary!.harnessWithoutVest;
+  const delta = mesh.geometry.morphAttributes.position[fit], parts = mesh.geometry.getAttribute("_part");
+  let takeUp = 0;
+  for (let i = 0; i < delta.count; i++) {
+    const distance = Math.hypot(delta.getX(i), delta.getY(i), delta.getZ(i));
+    if (!distance) continue;
+    expect(rig.parts[parts.getX(i)]).toBe("harness");
+    takeUp = Math.max(takeUp, distance);
+  }
+  expect(takeUp).toBeGreaterThan(0.02);
+  for (const [body, expected] of [[suit, 1], [seated(suit), 1], [removed, 0], [defaultWoman, 0], [{ ...suit, figure: "man" }, 0]] as const) {
+    shape(mesh, body);
+    expect(mesh.morphTargetInfluences![fit]).toBe(expected);
+  }
+});
+
+test("Valkyrie's thigh straps and seat loop stay within 26 mm of the flight suit", async () => {
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  shape(mesh, defaultWoman);
+  const parts = mesh.geometry.getAttribute("_part"), index = mesh.geometry.index!.array;
+  const points = Array.from({ length: parts.count }, (_, i) => mesh.getVertexPosition(i, new T.Vector3()));
+  const legs: T.Triangle[] = [], nearest = new T.Vector3();
+  for (let i = 0; i < index.length; i += 3) {
+    if (rig.parts[parts.getX(index[i])] !== "legs") continue;
+    const a = points[index[i]], b = points[index[i + 1]], c = points[index[i + 2]];
+    if (Math.max(a.y, b.y, c.y) > 0.77 && Math.min(a.y, b.y, c.y) < 0.93) legs.push(new T.Triangle(a, b, c));
+  }
+  const straps = points.filter((p, i) => rig.parts[parts.getX(i)] === "harness" && p.y > 0.8 && p.y < 0.9);
+  for (const side of [-1, 1]) {
+    const band = straps.filter((p) => p.z * side > 0);
+    expect(band.length).toBeGreaterThan(0);
+    for (const p of band) expect(legs.some((face) => face.closestPointToPoint(p, nearest).distanceTo(p) < 0.026)).toBe(true);
   }
 });
 

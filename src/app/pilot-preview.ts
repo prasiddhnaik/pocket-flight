@@ -78,6 +78,7 @@ export class PilotPreview {
       const refresh = () => {
         wear();
         this.motion.reset();
+        this.motion.harness = currentOutfit().gear.harness;
         this.lift = this.skeleton!.pose(this.pending);
         this.draw();
       };

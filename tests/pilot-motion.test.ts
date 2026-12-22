@@ -1,6 +1,32 @@
 import { expect, test } from "bun:test";
 import { PilotMotion, pilotFlex, samplePilotMotion } from "../src/aircraft/pilot-motion";
 
+test("the harness shortens travel and settles sooner during turns, pose changes and flight", () => {
+  for (const action of ["turn", "pose", "flight"]) {
+    const sample = (harness: boolean) => {
+      const motion = new PilotMotion();
+      motion.harness = harness;
+      if (action === "turn") motion.turn(0.35);
+      if (action === "pose") motion.changePose({}, { bustLift_R: 0.45 }, 0.38);
+      const peaks = [0, 0, 0, 0];
+      let lastMoving = 0;
+      for (let i = 0; i < 180; i++) {
+        const load = action === "flight" ? (i < 8 ? 4 : 1) : undefined;
+        if (motion.step(1 / 120, load)) lastMoving = i;
+        motion.offsets.forEach((value, j) => { peaks[j] = Math.max(peaks[j], Math.abs(value)); });
+      }
+      expect(motion.offsets).toEqual([0, 0, 0, 0]);
+      return { peaks, lastMoving };
+    };
+    const free = sample(false), held = sample(true);
+    expect(held.lastMoving).toBeLessThan(free.lastMoving);
+    held.peaks.forEach((peak, i) => {
+      expect(peak).toBeGreaterThan(0);
+      expect(peak).toBeLessThan(free.peaks[i] * 0.4);
+    });
+  }
+});
+
 test("a load pulse compresses the suit, rebounds, then settles without idle motion", () => {
   const motion = new PilotMotion();
   expect(motion.step(1 / 60, 1)).toBe(false);

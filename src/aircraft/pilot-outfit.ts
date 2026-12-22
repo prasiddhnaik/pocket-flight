@@ -19,8 +19,8 @@ export const builds = [
   { id: "legs", name: "Legs" },
 ] as const satisfies readonly { id: string; name: string; only?: FigureId }[];
 export type Build = Record<(typeof builds)[number]["id"], number>;
-/** The morph targets in the file, in order: the woman, the size steps, the fitted suit and pose controls. */
-export const morphs = ["woman", ...builds.map(({ id }) => id), "valkyrie", ...poseMorphs] as const;
+/** The morph targets in the file, in order. Keep the pose indices stable. */
+export const morphs = ["woman", ...builds.map(({ id }) => id), "valkyrie", ...poseMorphs, "harnessWithoutVest"] as const;
 export const patterns = [
   { id: "solid", name: "Solid" },
   { id: "woodland", name: "Woodland" },
@@ -153,7 +153,8 @@ export const presets: { name: string; outfit: Outfit; includesBuild?: boolean }[
 /** Clothing presets keep the current pilot. A complete look supplies its own build. */
 export function presetOutfit({ outfit, includesBuild }: (typeof presets)[number], current: Outfit): Outfit {
   const { figure, build } = includesBuild ? outfit : current;
-  return { ...outfit, figure, build, callsign: current.callsign };
+  const gear = figure === "woman" ? { ...outfit.gear, harness: true } : outfit.gear;
+  return { ...outfit, figure, build, gear, callsign: current.callsign };
 }
 
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -259,17 +260,19 @@ export function partOf(whole: T.BufferGeometry, triangles: number[]) {
   drawn.setIndex(triangles);
   return drawn;
 }
-export type PilotBody = Pick<Outfit, "figure" | "build" | "tailored">;
+export type PilotBody = Pick<Outfit, "figure" | "build" | "tailored"> & { gear?: Pick<Outfit["gear"], "vest" | "harness"> };
 /** The body in a cockpit. The cushion presses the seat and the backs of the thighs flat, as deep as the average man's,
  * so everyone sits at the same height, with the eyes and hands where the controls expect them. */
-export function seated({ figure, build, tailored }: PilotBody = currentOutfit()) {
-  return { figure, tailored, build: { ...build, seat: (figure === "woman" ? -1.4 : 0) - Math.max(0, build.legs) * 0.7 } };
+export function seated({ figure, build, tailored, gear }: PilotBody = currentOutfit()) {
+  return { figure, tailored, gear, build: { ...build, seat: (figure === "woman" ? -1.4 : 0) - Math.max(0, build.legs) * 0.7 } };
 }
-export function shape(mesh: T.Mesh, { figure, build, tailored }: PilotBody = currentOutfit()) {
+export function shape(mesh: T.Mesh, { figure, build, tailored, gear }: PilotBody = currentOutfit()) {
   if (!mesh.morphTargetInfluences) return;
   const amounts = [figure === "woman" ? 1 : 0, ...builds.map((size) => ("only" in size && size.only !== figure ? 0 : build[size.id])), figure === "woman" && tailored ? 1 : 0];
   amounts.forEach((amount, i) => (mesh.morphTargetInfluences![i] = amount));
   if (figure === "man") mesh.morphTargetInfluences.fill(0, amounts.length);
+  const harness = mesh.morphTargetDictionary?.harnessWithoutVest;
+  if (harness !== undefined) mesh.morphTargetInfluences[harness] = figure === "woman" && gear?.harness && !gear.vest ? 1 : 0;
 }
 
 // ---- Colour ---------------------------------------------------------------

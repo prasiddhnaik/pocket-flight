@@ -2,11 +2,14 @@ import { beforeAll, expect, test } from "bun:test";
 import {
   AnimationMixer,
   Box3,
+  Mesh,
   MeshStandardMaterial,
   Object3D,
+  PerspectiveCamera,
+  Quaternion,
   Vector3,
   type AnimationClip,
-  type Group,
+  Group,
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
@@ -97,6 +100,25 @@ test("solo actions preserve the flight pose, support overlap and reset every mod
     expect(node(id + " / Glint").visible).toBe(false);
   }
 });
+test("packed Tern preserves RME-02 world positions in both authored clips", () => {
+  // Motion master samples at 30 Hz in GLB axes. Local positions alone cannot
+  // catch rotation error in the Airframe parent. Include a visible sample
+  // and the largest offsets, which occur after the fade.
+  const scene = clone(root);
+  const mixer = new AnimationMixer(scene);
+  const part = scene.getObjectByName("Rime_RME-02")!;
+  for (const [name, frame, reference] of [
+    ["Fire RME-02", 57, new Vector3(-3.18351543, -0.47390042, 17.17056476)],
+    ["Fire RME-02", 83, new Vector3(-3.68801343, 0.54623085, 60.67559238)],
+    ["Firing sequence", 190, new Vector3(-3.73632473, 0.11992582, 60.6688264)],
+  ] as const) {
+    const action = mixer.clipAction(clips.find((c) => c.name === name)!).play();
+    mixer.setTime(frame / 30);
+    const actual = part.getWorldPosition(new Vector3());
+    expect(actual.distanceTo(reference)).toBeLessThan(0.00001);
+    action.stop();
+  }
+});
 test("every combined pose matches the authored local keys while the game owns the airframe", () => {
   const { fx, node } = setup();
   const ref = clone(root);
@@ -147,4 +169,144 @@ test("seeking saved cues uses absolute time without stale layers or invalid take
   fx.update(0, input);
   expect(fx.status.remaining).toBe(4);
   expect(node("SBL-01 / Glint").visible).toBeFalse();
+});
+
+test("rolling down the runway keeps all Tern tires upright and in contact", () => {
+  const { fx, node, scene } = setup();
+  fx.reset(false);
+  const wheels = ["Nose", "Main.L", "Main.R"].map((leg) =>
+    node(leg + " • axle"),
+  );
+  const start = wheels.map((w) => w.quaternion.clone());
+  const input = {
+    ...initialJetInput(),
+    grounded: true,
+    gearPosition: 1,
+    groundSpeed: 22,
+  };
+  for (let i = 0; i < 160; i++) {
+    fx.update(1 / 600, input);
+    scene.updateMatrixWorld(true);
+    for (const [index, wheel] of wheels.entries()) {
+      const bounds = new Box3().setFromObject(wheel, true);
+      expect(Math.abs(bounds.min.y + 2.444)).toBeLessThan(0.0025);
+      const axis = new Vector3(0, 0, 1).applyQuaternion(
+        wheel.getWorldQuaternion(new Quaternion()),
+      );
+      expect(axis.x).toBeGreaterThan(0.999);
+      if (i === 12)
+        expect(wheel.quaternion.angleTo(start[index])).toBeGreaterThan(0.9);
+    }
+  }
+});
+
+test("Tern struts absorb vertical travel and shadows follow each tire at rotation", () => {
+  const { fx, node, scene } = setup();
+  const plane = new Group();
+  plane.add(scene, fx.wheels.contacts);
+  fx.reset(false);
+  for (const travel of [0, 0.038, 0.155, 0.09, 0]) {
+    fx.setSuspension(travel);
+    plane.position.y = 2.444 - travel;
+    plane.updateMatrixWorld(true);
+    fx.wheels.project(0);
+    for (const leg of ["Nose", "Main.L", "Main.R"]) {
+      const tire = new Box3().setFromObject(node(leg + " • axle"), true);
+      expect(Math.abs(tire.min.y)).toBeLessThan(0.001);
+    }
+    const patches = fx.wheels.contacts.children;
+    expect(patches).toHaveLength(4);
+    for (const patch of patches) {
+      expect(patch.visible).toBeTrue();
+      expect(patch.getWorldPosition(new Vector3()).y).toBeCloseTo(0.003, 4);
+    }
+    expect(patches[0].position.x).toBeCloseTo(-0.15, 2);
+    expect(patches[1].position.x).toBeCloseTo(0.15, 2);
+    expect(patches[2].position.x).toBeLessThan(-1.3);
+    expect(patches[3].position.x).toBeGreaterThan(1.3);
+  }
+  plane.rotation.x = 0.1;
+  plane.position.y += 0.14;
+  fx.wheels.project(0);
+  expect(fx.wheels.contacts.children.map((o) => o.visible)).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ]);
+  plane.position.y += 1;
+  fx.wheels.project(0);
+  expect(fx.wheels.contacts.children.every((o) => !o.visible)).toBeTrue();
+  fx.wheels.project();
+  expect(fx.wheels.contacts.visible).toBeFalse();
+});
+
+test("Wing view frames the aircraft between takes, including on portrait screens", () => {
+  const { fx, scene } = setup();
+  fx.reset(false);
+  const camera = new PerspectiveCamera();
+  const origin = new Vector3(),
+    attitude = new Quaternion();
+  for (const aspect of [2000 / 1160, 16 / 9, 4 / 3, 390 / 820]) {
+    camera.aspect = aspect;
+    const focus = fx.wingView(camera, origin, attitude, true);
+    camera.lookAt(focus);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    scene.updateMatrixWorld(true);
+    const frame = new Box3();
+    scene.traverseVisible((o) => {
+      if (!(o instanceof Mesh) || o.userData.control?.includes(" / ")) return;
+      const points = o.geometry.attributes.position;
+      const p = new Vector3();
+      for (let i = 0; i < points.count; i++)
+        frame.expandByPoint(
+          p
+            .fromBufferAttribute(points, i)
+            .applyMatrix4(o.matrixWorld)
+            .project(camera),
+        );
+    });
+    expect(frame.min.x).toBeGreaterThan(-0.91);
+    expect(frame.max.x).toBeLessThan(0.91);
+    expect(frame.min.y).toBeGreaterThan(-0.79);
+    expect(frame.max.y).toBeLessThan(0.79);
+    expect(frame.max.x - frame.min.x).toBeGreaterThan(1.15);
+  }
+});
+test("Tern departure closes the canopy and an air start is already latched", () => {
+  const { fx, node } = setup();
+  fx.reset(false);
+  const canopy = node("Canopy");
+  const open = canopy.quaternion.clone();
+  fx.update(3.3, { ...initialJetInput(), grounded: true, throttle: 1 });
+  expect(fx.motion.canopy).toBe(0);
+  expect(open.angleTo(canopy.quaternion)).toBeGreaterThan(0.3);
+  const closed = canopy.quaternion.clone();
+  fx.reset(true);
+  expect(closed.angleTo(canopy.quaternion)).toBeLessThan(0.001);
+});
+
+test("Tern torque links stay pinned through suspension movement and gear cycling", () => {
+  const { fx, node } = setup();
+  fx.reset(false);
+  for (const gear of [1, 0.8, 0.48, 0.17, 0, 0.34, 0.7, 1]) {
+    fx.update(0, { ...input, gearPosition: gear });
+    for (const travel of gear === 1 ? [0, 0.05, 0.1, 0.155, 0.08, 0] : [0]) {
+      fx.setSuspension(travel);
+      for (const leg of ["Nose", "Main.L", "Main.R"]) {
+        const upper = node(leg + " • upper link"),
+          lower = node(leg + " • lower link");
+        const { span, reach } = upper.userData;
+        const offset = Math.sqrt(reach ** 2 - (span / 2) ** 2);
+        const top = upper.localToWorld(new Vector3(0, offset, -span / 2));
+        const bottom = lower.localToWorld(new Vector3(0, offset, span / 2));
+        expect(top.distanceTo(bottom)).toBeLessThan(0.0002);
+        expect(upper.rotation.x).toBeCloseTo(-lower.rotation.x);
+        if (travel > 0) expect(upper.rotation.x).toBeGreaterThan(0.1);
+        expect(node(leg + " • swing").visible).toBe(gear > 0);
+      }
+    }
+  }
+  expect(node("Door Main • forward.L").visible).toBeTrue();
 });

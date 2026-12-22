@@ -1,9 +1,15 @@
 import { expect, test } from "bun:test";
 import * as T from "three";
+import { pilotFlex } from "../src/aircraft/pilot-motion";
+import { bodies } from "../scripts/check-pilot-rig";
+import { clipping, poses } from "../scripts/fit/checks";
+import { faces } from "../scripts/fit/geometry";
+import { load, state } from "../scripts/fit/load";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
 import { measurePilotSeats } from "../scripts/measure-pilot-seats";
 import type { AircraftId } from "../src/aircraft/aircraft";
 import { ANKLE_FROM_BALL, gripTarget, Pilot, pilotSeats, wristOffset } from "../src/aircraft/pilot";
+import { averageBuild, defaultOutfit, setOutfit, wornOf } from "../src/aircraft/pilot-outfit";
 import seats from "../src/aircraft/pilot-seats.json";
 import rig from "../src/aircraft/pilot-rig.json";
 
@@ -22,9 +28,10 @@ test("the pilot model is rigged, skinned and light enough for every aircraft", a
     }
   });
   for (const name of ["hips", "head", "upperarm_L", "forearm_R", "hand_L", "thigh_R", "shin_L", "foot_R"]) expect(bones).toContain(name);
-  expect(skinned).toBe(2);
+  // The body, the visor, and the patches and callsign.
+  expect(skinned).toBe(3);
   expect(triangles).toBe(rig.triangles);
-  expect(triangles).toBeLessThan(50000);
+  expect(triangles).toBeLessThanOrEqual(120_000);
 });
 
 test("measured seat positions match the current cockpit and aircraft models", async () => {
@@ -132,7 +139,7 @@ test("the Aurelia pilot sits on the seat with both legs clear of the deck", asyn
     expect(Math.min(...feet.map((p) => p.y))).toBeGreaterThan(deck(0, 0, 1.663).y - 0.005);
     expect(Math.min(...feet.map((p) => p.z))).toBeGreaterThan(deck(0, 6.19, 0).z);
     // The shins stay behind the tilt panel's lower edge; a skin-deep touch is allowed.
-    for (const p of of(/^(thigh|shin|foot)_/)) {
+    for (const p of of(/^(thigh|knee|shin|foot)_/)) {
       const up = p.y + 1.265, forward = -p.z - 0.66;
       if (p.x > -0.136 || up < 1.895 || up > TILT_LOWER_EDGE.up) continue;
       expect(forward).toBeLessThan(TILT_LOWER_EDGE.forward + 0.015);
@@ -173,7 +180,7 @@ test("from the Aurelia seat the pilot's legs and arms leave the displays and til
   // No shoulders in view: each upper arm is folded into its elbow.
   for (const side of ["L", "R"]) {
     const elbow = pilot.locate(`forearm_${side}`);
-    for (const { at, bone } of skin(group)) if (bone === `upperarm_${side}`) expect(at.distanceTo(elbow)).toBeLessThan(0.2);
+    for (const { at, bone } of skin(group)) if (bone === `upperarm_${side}` || bone === `upperroll1_${side}` || bone === `upperroll2_${side}`) expect(at.distanceTo(elbow)).toBeLessThan(0.2);
   }
 });
 
@@ -182,11 +189,13 @@ test("outside views get the Aurelia pilot's whole body back, in the airframe's o
   const whole = (await model()).scene.getObjectByProperty("type", "SkinnedMesh") as T.SkinnedMesh;
   const drawn = () => group.getObjectByName(whole.name) as T.SkinnedMesh;
   const count = () => drawn().geometry.index!.count;
-  expect(count()).toBe(whole.geometry.index!.count);
+  // Whole but for the gear the outfit leaves off.
+  const worn = wornOf(whole.geometry).index!.count;
+  expect(count()).toBe(worn);
   pilot.setFirstPerson(true);
   expect(count()).toBeLessThan(whole.geometry.index!.count / 2);
   pilot.setFirstPerson(false);
-  expect(count()).toBe(whole.geometry.index!.count);
+  expect(count()).toBe(worn);
   // Centred on the seat (x -0.404), on its cushion (top 0.787 m) and against its backrest.
   pilot.update({ pitch: 0, roll: 0, yaw: 0, power: 0.6 });
   const points = skin(group), of = (bone: RegExp) => points.filter((p) => bone.test(p.bone)).map((p) => p.at);
@@ -194,4 +203,64 @@ test("outside views get the Aurelia pilot's whole body back, in the airframe's o
   expect(Math.abs((Math.min(...hips.map((p) => p.x)) + Math.max(...hips.map((p) => p.x))) / 2 + 0.404)).toBeLessThan(0.01);
   expect(0.787 - Math.min(...hips.map((p) => p.y))).toBeGreaterThan(0);
   expect(0.787 - Math.min(...hips.map((p) => p.y))).toBeLessThan(0.03);
+});
+
+for (const id of ["f15c", "peregrine"] as const)
+  test(`${id}: the woman's gear stays within the stick contact limit at maximum size`, async () => {
+    const { pilot, group, scene, driver } = await load(id);
+    try {
+      setOutfit({ ...defaultOutfit, ...bodies.largestWoman });
+      const stick = scene.getObjectByName("Stick")!;
+      // The grip sweeps past the hose and collar between the standard endpoints.
+      const pull = poses.filter(({ c }) => c.pitch === 1);
+      const sweep = { name: "partial roll", c: { pitch: 1, roll: id === "f15c" ? -0.8 : -0.4, yaw: 0, power: 0.6 } };
+      for (const { name, c } of [...pull, sweep]) {
+        driver.update(state(c), 1);
+        pilot.update(c);
+        group.updateMatrixWorld(true);
+        const controls = faces(stick).faces;
+        for (const direction of [0, -1, 1]) {
+          pilot.skeleton!.flex(pilotFlex([0.58 * direction, 0.58 * direction, 0.1 * direction, 0.1 * direction]));
+          const clips = clipping(faces(pilot.root, true), controls, id);
+          expect(clips.length, name).toBeGreaterThan(0);
+          expect(clips.filter(({ depth, allowed }) => depth > allowed), name).toEqual([]);
+        }
+      }
+    } finally {
+      pilot.dispose();
+      driver.dispose?.();
+      setOutfit(null);
+    }
+  });
+
+test("every body sits in the cushion as the average man does", async () => {
+  const group = new T.Group(), pilot = new Pilot(group, "f15c", model());
+  await pilot.ready;
+  pilot.setFirstPerson(true);
+  /** The lowest point of the body in 2.5 cm strips from the hips to halfway along the thigh. */
+  const underside = () => {
+    group.updateMatrixWorld(true);
+    const hips = pilot.locate("hips"), strips = Array<number>(10).fill(Infinity);
+    pilot.root.traverse((node) => {
+      if (node instanceof T.SkinnedMesh) for (const i of new Set(node.geometry.index!.array)) {
+        const p = node.getVertexPosition(i, new T.Vector3()).applyMatrix4(node.matrixWorld), strip = Math.floor((hips.z + 0.08 - p.z) / 0.025);
+        if (strip >= 0 && strip < strips.length && Math.abs(p.x - hips.x) < 0.19) strips[strip] = Math.min(strips[strip], p.y);
+      }
+    });
+    return strips;
+  };
+  try {
+    setOutfit({ ...defaultOutfit, figure: "man" });
+    const man = underside();
+    for (const figure of ["man", "woman"] as const) for (const size of [-1, 0, 1]) {
+      setOutfit({ ...defaultOutfit, figure, build: { ...averageBuild, hips: size, seat: size, legs: size } });
+      for (const travel of figure === "woman" ? [0, -0.1, 0.1] : [0]) {
+        pilot.skeleton!.flex({ seatLift_L: travel, seatLift_R: travel });
+        underside().forEach((y, strip) => expect(man[strip] - y, `${figure} ${size} strip ${strip} travel ${travel}`).toBeLessThan(0.003));
+      }
+    }
+  } finally {
+    setOutfit(null);
+    pilot.dispose();
+  }
 });

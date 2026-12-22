@@ -1,3 +1,5 @@
+import { PilotMotion, pilotFlex } from "../aircraft/pilot-motion";
+import { currentOutfit } from "../aircraft/pilot-outfit";
 import { TernEffects } from "../aircraft/tern/effects";
 import { TomcatEffects } from "../aircraft/tomcat/effects";
 import * as T from "three";
@@ -104,6 +106,7 @@ export class PocketFlight {
   private vfxVelocity = new T.Vector3();
   private vfxUp = new T.Vector3();
   private vfxLoad = 1;
+  private readonly pilotMotion = new PilotMotion();
   private vfxViewport = new T.Vector2();
   private result: FlightResult | null = null;
   private disposed = false;
@@ -381,6 +384,7 @@ export class PocketFlight {
       ...this.aircraft.surfaces.snapshot(),
       throttle: menu ? 0.45 : p.engineOut || p.crashed ? 0 : p.enginePower,
       speed: menu ? 50 : p.airspeed,
+      canopy: effects instanceof TernEffects && !menu && p.grounded && p.throttle < 0.03 && effects.motion.canopy === 1,
       gunFiring: !menu && this.cannon.firing && (effects instanceof TomcatEffects || this.aircraft.id === "f15c"),
       grounded: !menu && p.grounded,
       speedBrake: this.aircraft.id === "f15c" && !menu && this.controls().brake ? 1 : 0,
@@ -439,6 +443,7 @@ export class PocketFlight {
     p.strongWind = mission.id === "crosswind";
     const departure = mission.id === "combat" ? (mission.carrier ? nimitz : rangeRunway) : undefined;
     p.reset(mission.airStart, mission.short, departure);
+    this.pilotMotion.reset();
     this.aircraft.surfaces.reset();
     this.aircraft.propellerMotion.reset();
     if (this.aircraft.effects instanceof TernEffects) this.aircraft.effects.reset(mission.airStart);
@@ -562,6 +567,8 @@ export class PocketFlight {
     if (this.mode === "replay") this.stopReplay();
     if (this.replayVideo.busy) this.replayVideo.cancel();
     this.mode = "menu";
+    this.pilotMotion.reset();
+    this.aircraft.pilotSkeleton?.flex({});
     if (this.aircraft.effects instanceof TernEffects) this.aircraft.effects.reset(true);
     this.combat.stop();
     this.cannon.suspend();
@@ -683,7 +690,7 @@ export class PocketFlight {
   // ---- Replay playback ------------------------------------------------------
 
   private captureReplayFrame(): ReplayFrame {
-    return captureReplayFrame({
+    const frame = captureReplayFrame({
       physics: this.physics,
       aircraft: this.aircraft,
       worldTime: this.time,
@@ -692,6 +699,8 @@ export class PocketFlight {
       debris: this.debris,
       combat: this.mission.id === "combat" ? this.combat.capture(this.cannon.takeFlash()) : undefined,
     });
+    if (this.pilotMotion.offsets.some(Boolean)) frame.pilotMotion = [...this.pilotMotion.offsets];
+    return frame;
   }
   private recordReplay(force = false) {
     const last = this.replay.length ? this.replay.at(this.replay.length - 1) : null;
@@ -765,6 +774,7 @@ export class PocketFlight {
     this.cameraMode = this.replayReturnCamera;
     if (this.replayLive)
       applyReplayVisuals({ aircraft: this.aircraft, rings: this.rings, debris: this.debris }, this.replayLive);
+    this.aircraft.pilotSkeleton?.flex(pilotFlex(this.pilotMotion.offsets));
     this.world.update(this.time, this.night);
     this.renderVfx(this.physics.flightTime);
     this.aircraft.group.position.copy(this.physics.position);
@@ -855,8 +865,18 @@ export class PocketFlight {
     const p = this.physics,
       model = this.aircraft.group;
     const live = this.mode !== "menu" && this.mode !== "replay";
-    if (this.aircraft.effects instanceof TernEffects)
-      this.aircraft.effects.cockpit(this.cameraMode === "cockpit" && live);
+    if (this.aircraft.effects instanceof TernEffects) {
+      const inside = this.cameraMode === "cockpit" && live;
+      this.aircraft.effects.cockpit(inside, inside ? {
+        time: p.flightTime,
+        speed: p.airspeed,
+        heading: T.MathUtils.radToDeg(p.yaw),
+        bank: T.MathUtils.radToDeg(p.roll),
+        pitch: T.MathUtils.radToDeg(p.pitch),
+        throttle: p.throttle,
+        y: p.position.y,
+      } : undefined);
+    }
     if (this.aircraft.effects instanceof TomcatEffects)
       this.aircraft.effects.cockpit(this.cameraMode === "cockpit" && live, p, routeTarget(this.mission, this.ringIndex) ?? undefined);
     this.aircraft.interior?.setActive(this.cameraMode === "cockpit" && live);
@@ -886,7 +906,7 @@ export class PocketFlight {
         physics: p,
         mode: this.cameraMode,
         playing: this.mode === "playing",
-        position: this.aircraft.id === "tomcat" ? model.position : position,
+        position: this.aircraft.id === "tomcat" || this.aircraft.id === "tern" ? model.position : position,
         quaternion,
         orbit: this.orbit,
         dragging: this.input.dragging,
@@ -895,6 +915,12 @@ export class PocketFlight {
         time: this.time,
         dt,
       });
+    }
+    const effects = this.aircraft.effects;
+    if (effects instanceof TernEffects) {
+      const { x, z } = model.position;
+      const overPavement = this.mode !== "menu" && effects.motion.gear > 0.99 && onPavement(x, z);
+      effects.wheels.project(overPavement ? groundHeight(x, z) : undefined);
     }
     this.camera.near = this.cameraMode === "cockpit" && this.mode !== "replay" ? 0.025 : 0.2;
     this.camera.updateProjectionMatrix();
@@ -907,6 +933,7 @@ export class PocketFlight {
     this.vfxVelocity.copy(p.velocity);
     const held = p.carrierLaunch === "held";
     const caught = p.recovery.caught;
+    const rollRate = p.angularVelocity.z;
     p.step(STEP, this.controls(), this.world.collisionObstacles);
     if (held && p.carrierLaunch === "stroke") this.audio.catapult();
     if (!caught && p.recovery.caught) this.audio.wireCatch();
@@ -926,7 +953,12 @@ export class PocketFlight {
     this.vfxUp.set(0, 1, 0).applyQuaternion(p.quaternion);
     this.vfxVelocity.subVectors(p.velocity, this.vfxVelocity).multiplyScalar(60);
     this.vfxVelocity.y += 9.81;
-    this.vfxLoad = p.grounded ? 1 : Math.abs(this.vfxVelocity.dot(this.vfxUp) / 9.81);
+    const load = this.vfxVelocity.dot(this.vfxUp) / 9.81;
+    this.vfxLoad = p.grounded ? 1 : Math.abs(load);
+    // Keep the signed load and touchdown impulse even when wing vapour is off.
+    if (!this.reducedMotion && currentOutfit().figure === "woman")
+      this.pilotMotion.step(STEP, load, (p.angularVelocity.z - rollRate) / STEP);
+    else this.pilotMotion.reset();
     this.vfx.step(STEP, this.vfxInput());
     this.updateMission(this.previousPosition);
   }
@@ -982,6 +1014,7 @@ export class PocketFlight {
       const input = tomcat ? this.aircraft.surfaces.snapshot() : this.controls();
       this.aircraft.pilot.update({ pitch: input.pitch, roll: input.roll, yaw: input.yaw, power: tomcat ? p.throttle : p.enginePower });
     }
+    if (!menu) this.aircraft.pilotSkeleton?.flex(pilotFlex(this.pilotMotion.offsets));
   }
   private updateAudio() {
     const sound = this.replaySample;

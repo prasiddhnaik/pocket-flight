@@ -1,9 +1,9 @@
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
-export function water() {
+export function water(live = false) {
   const mesh = new Reflector(new T.PlaneGeometry(4600, 4600), {
-    textureWidth: 1056,
-    textureHeight: 448,
+    textureWidth: live ? 512 : 1056,
+    textureHeight: live ? 256 : 448,
     multisample: 0,
     clipBias: 0.001,
   });

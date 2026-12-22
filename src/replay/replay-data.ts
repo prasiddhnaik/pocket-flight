@@ -90,6 +90,7 @@ export function validateReplay(value: unknown): value is SavedReplay {
         Array.isArray(f.wings) &&
         f.wings.every((v) => typeof v === "boolean") &&
         (!f.jet || Object.values(f.jet).every(Number.isFinite)) &&
+        (f.pilotMotion === undefined || (vector(f.pilotMotion, 4) && f.pilotMotion.every((value) => Math.abs(value) <= 1))) &&
         (f.ternCues === undefined || (r.aircraft === "tern" && isTernCues(f.ternCues))) &&
         (f.gearPosition === undefined || (Number.isFinite(f.gearPosition) && f.gearPosition >= 0 && f.gearPosition <= 1)) &&
         (f.flapPosition === undefined || (Number.isFinite(f.flapPosition) && f.flapPosition >= 0 && f.flapPosition <= 1)) &&

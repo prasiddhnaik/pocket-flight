@@ -9,7 +9,7 @@ export const limits = {
 };
 export function contactLimit(id: FitId, body: string, part: string) {
   const l = limits[id];
-  if (/hand/.test(body) && /stick|yoke|throttle|grip/i.test(part)) return l.grip;
+  if (/hand|^(thumb|index|middle|ring|little)\d/.test(body) && /stick|yoke|throttle|grip/i.test(part)) return l.grip;
   if (/foot/.test(body) && /pedal/i.test(part)) return l.pedal;
   if (/hips|spine|chest/.test(body) && /seat|cushion|backrest|pan\b/i.test(part)) return l.seat;
   return l.clip;

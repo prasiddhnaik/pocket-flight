@@ -1,3 +1,4 @@
+import { samplePilotMotion } from "../aircraft/pilot-motion";
 import { TernEffects } from "../aircraft/tern/effects";
 import { GUN_FULL_SPEED } from "../aircraft/f15c/gun-spool";
 import * as T from "three";
@@ -344,6 +345,7 @@ export class ReplayPreview {
       applyJetReplay(model.effects.motion, a.jet ?? {}, b.jet ?? {}, mix);
       model.effects.update(0, { ...initialJetInput(), lights: true });
     }
+    model.pilotSkeleton?.flex(samplePilotMotion(a.pilotMotion, b.pilotMotion, mix));
     const attitude = new T.Euler().setFromQuaternion(
       model.group.quaternion,
       "YXZ",

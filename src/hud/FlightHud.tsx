@@ -33,6 +33,7 @@ export type FlightHudProps = {
   map: ReactNode;
   onToggleSound: () => void;
   onOpenControls: () => void;
+  onFlyDebut: () => void;
 };
 
 type BootPhase = "off" | "sweep" | "return";
@@ -69,7 +70,7 @@ function useBoot(mode: Snapshot["mode"], time: number) {
 
 export function FlightHud({
   game, snapshot: s, mission, aircraftId, beginnerAssist, automaticConfiguration,
-  sound, voiceWarnings, map, onToggleSound, onOpenControls,
+  sound, voiceWarnings, map, onToggleSound, onOpenControls, onFlyDebut,
 }: FlightHudProps) {
   const boot = useBoot(s.mode, s.time);
   const sweeping = boot === "sweep";
@@ -167,7 +168,7 @@ export function FlightHud({
         </div>
       </div>
 
-      {s.mode === "playing" && s.target && (
+      {s.mode === "playing" && s.target && !(s.tern && s.camera === "wing" && !s.target.visible) && (
         <div
           className={`target-label ${s.target.visible ? "" : "offscreen"}`}
           style={{ left: `${(s.target.x * 0.5 + 0.5) * 100}%`, top: `${(-s.target.y * 0.5 + 0.5) * 100}%` }}
@@ -265,14 +266,20 @@ export function FlightHud({
         )}
         {s.tern && s.mode === "playing" && (
           <div className="hud-tern hud-glass" role="group" aria-label="Tern 27 animations">
-            <span aria-live="polite">{s.tern.next ?? (s.tern.busy ? "PLAYING" : "EMPTY")} · {s.tern.remaining}/4</span>
-            <button disabled={s.grounded || (!s.tern.next && s.tern.busy)} onClick={() => game?.playTern(false)}>
-              <kbd>L</kbd>{s.tern.next || s.tern.busy ? "Fire" : "Reset"}
-            </button>
-            <button disabled={s.grounded || s.tern.busy} onClick={() => game?.playTern(true)}>
-              <kbd>V</kbd>Sequence
-            </button>
-            <button disabled={s.grounded && s.camera !== "wing"} aria-pressed={s.camera === "wing"} onClick={() => game?.toggleWingView()}>
+            {s.grounded ? (
+              <button onClick={onFlyDebut}>Fly the debut</button>
+            ) : (
+              <>
+                <span aria-live="polite">{s.tern.next ?? (s.tern.busy ? "PLAYING" : "EMPTY")} · {s.tern.remaining}/4</span>
+                <button disabled={!s.tern.next && s.tern.busy} onClick={() => game?.playTern(false)}>
+                  <kbd>L</kbd>{s.tern.next || s.tern.busy ? "Fire" : "Reset"}
+                </button>
+                <button disabled={s.tern.busy} onClick={() => game?.playTern(true)}>
+                  <kbd>V</kbd>Sequence
+                </button>
+              </>
+            )}
+            <button aria-pressed={s.camera === "wing"} onClick={() => game?.toggleWingView()}>
               <Camera size={13}/>Wing
             </button>
           </div>

@@ -115,3 +115,13 @@ test("trimmed Tern replays preserve animation time and validate the recorded cue
   saved[1].ternCues = [{ take: "unknown", start: 12.4 }];
   expect(validateReplay(replay)).toBe(false);
 });
+
+test("pilot spring samples round-trip with old neutral frames and reject invalid offsets", () => {
+  const frames = [frame(0), frame(1)];
+  frames[1].pilotMotion = [-0.2, -0.3, 0.05, 0.06];
+  const replay = { ...details, duration: 1, frames: saveFrames(frames) };
+  expect(validateReplay(replay)).toBe(true);
+  expect(replay.frames[1].pilotMotion).toEqual(frames[1].pilotMotion);
+  replay.frames[1].pilotMotion = [0, 2, 0, 0];
+  expect(validateReplay(replay)).toBe(false);
+});

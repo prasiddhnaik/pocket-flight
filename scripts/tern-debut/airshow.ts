@@ -8,7 +8,7 @@ const { sin, cos, PI, exp } = Math;
 const { lerp, smoothstep: ss, smootherstep: ease, degToRad: r } = T.MathUtils;
 const zAxis = V(0, 0, 1),
   yAxis = V(0, 1, 0);
-const strand = () => {
+export const strand = () => {
   const geometry = new T.PlaneGeometry(2, 2),
     m = new T.InstancedMesh(
       geometry,
@@ -61,9 +61,9 @@ const strand = () => {
     },
   };
 };
-const ice = new T.Color(1.08, 1.26, 1.4),
+export const ice = new T.Color(1.08, 1.26, 1.4),
   salt = new T.Color(1.41, 1.54, 1.6);
-const shades = [
+export const shades = [
   new T.Color(1.54, 1.32, 1.03),
   new T.Color(0.058, 0.33, 0.95),
   new T.Color(1.05, 0.095, 0.034),
@@ -78,7 +78,7 @@ const waveX = (z: number) =>
   13.6 * sin((z - 674) / 69) * (0.47 + 0.53 * ss(Math.abs(z - 674), 10, 160));
 const toZ = (dt: number) => 674 + (dt - 13.65) * 85;
 
-function formation(b: number, n: number) {
+export function formation(b: number, n: number) {
   const side = n === 1 ? -1 : 1;
   if (b < 5) {
     const f = ease(b, 2.8, 5.75);
@@ -140,6 +140,28 @@ function formation(b: number, n: number) {
     ),
   };
 }
+export function wingman(original: T.Group) {
+  // Separate skinned poses. Reuse the lead aircraft's geometry and textures.
+  const jet = clone(original) as T.Group;
+  jet.traverse((o) => {
+    if (o.userData.asset_id || o.userData.control?.includes(" / "))
+      o.visible = false;
+    if (o instanceof T.Mesh) {
+      o.castShadow = false;
+      o.frustumCulled = false;
+    }
+  });
+  const glow = new T.Mesh(
+    new T.CircleGeometry(0.47, 32),
+    new T.MeshBasicMaterial({
+      color: new T.Color(2.6, 0.67, 0.18),
+      side: T.DoubleSide,
+    }),
+  );
+  glow.position.set(0, -0.028, -8.14);
+  jet.add(glow);
+  return jet;
+}
 export function airshow(s: T.Scene, plane: T.Group, original: T.Group) {
   const coast = islands(),
     sea = water(),
@@ -148,25 +170,7 @@ export function airshow(s: T.Scene, plane: T.Group, original: T.Group) {
   const partners: T.Group[] = [];
   const setPartner = (j: number) => {
     if (partners[j]) return partners[j];
-    // Separate skinned poses. Reuse the lead aircraft's geometry and textures.
-    const jet = clone(original) as T.Group;
-    jet.traverse((o) => {
-      if (o.userData.asset_id || o.userData.control?.includes(" / "))
-        o.visible = false;
-      if (o instanceof T.Mesh) {
-        o.castShadow = false;
-        o.frustumCulled = false;
-      }
-    });
-    const glow = new T.Mesh(
-      new T.CircleGeometry(0.47, 32),
-      new T.MeshBasicMaterial({
-        color: new T.Color(2.6, 0.67, 0.18),
-        side: T.DoubleSide,
-      }),
-    );
-    glow.position.set(0, -0.028, -8.14);
-    jet.add(glow);
+    const jet = wingman(original);
     s.add(jet);
     partners.push(jet);
     return jet;

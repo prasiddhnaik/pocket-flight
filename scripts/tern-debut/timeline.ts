@@ -19,7 +19,8 @@ export function edit(time: number) {
     if (source < block.at) break;
     const dt = source - block.at;
     if (dt < block.length) {
-      const j = block.shots.findLastIndex(([a]) => dt >= Number(a));
+      let j = block.shots.length - 1;
+      while (j > 0 && dt < Number(block.shots[j][0])) j--;
       const base = Number(block.shots[j][0]);
       const length = Number(block.shots[j + 1]?.[0] ?? block.length) - base;
       return {

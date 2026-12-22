@@ -2471,6 +2471,8 @@ button:focus-visible, a:focus-visible, [role="button"]:focus-visible { outline-c
 select, input { accent-color: var(--brand); }
 .loading { color: var(--ink); }
 
+.pilot-link { font: inherit; color: inherit; padding: 0; text-decoration: underline; text-underline-offset: 3px; }
+.pilot-opening { padding: 40px; }
 .debut-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .debut-links button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-weight: 700; color: var(--brand); }
 .debut-links a { font-size: 11px; color: inherit; text-underline-offset: 3px; }

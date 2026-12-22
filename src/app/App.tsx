@@ -26,6 +26,7 @@ import {
   ChevronRight,
   Check,
   Settings2,
+  Shirt,
   Maximize,
   MapPin,
   Trophy,
@@ -56,6 +57,8 @@ import { type AircraftChoice, aircraftChoice, aircraftViewerUrl, choiceName, par
 import { type FinchVariant, finchAttackPaints } from "../aircraft/finch/attack";
 import { FlightHud } from "../hud/FlightHud";
 import type { SavedReplay } from "../replay/replay-data";
+const Airshow = lazy(() => import("./Airshow"));
+const PilotPanel = lazy(() => import("./PilotPanel"));
 const ReplayStudio = lazy(() => import("../studio/ReplayStudio"));
 const icons: Record<string, LucideIcon> = {
   sunrise: Sunrise,
@@ -254,6 +257,7 @@ function MiniMap({
   );
 }
 export default function App() {
+  const [show, setShow] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioReplay, setStudioReplay] = useState<SavedReplay | null>(null);
   const viewport = useRef<HTMLDivElement>(null),
@@ -263,7 +267,7 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [selected, setSelected] = useState(missions[0]),
     [panel, setPanel] = useState<
-      "missions" | "controls" | "log" | "settings" | null
+      "missions" | "controls" | "log" | "settings" | "pilot" | null
     >(null),
     [paint, setPaint] = useState(() => {
       const requested = new URLSearchParams(location.search).get("paint");
@@ -378,7 +382,7 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    if (studioOpen) return;
+    if (studioOpen || show) return;
     if (!panel && mode !== "paused" && mode !== "result") return;
     const previous = document.activeElement as HTMLElement;
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
@@ -417,7 +421,7 @@ export default function App() {
       window.removeEventListener("keydown", handle, true);
       if (!document.querySelector(".replay-studio")) previous?.focus();
     };
-  }, [panel, mode, studioOpen]);
+  }, [panel, mode, studioOpen, show]);
   const fly = (m = selected) => {
     if (!ready || switchingAircraft) return;
     setSelected(m);
@@ -501,6 +505,14 @@ export default function App() {
     if (mode === "playing") game.current?.pause();
     setPanel(p);
   };
+  const flyDebut = () => {
+    if (launchDisabled || aircraftId !== "tern" || !game.current) return;
+    if (mode === "playing") game.current.pause();
+    game.current.audio.start();
+    setToast("");
+    setPanel(null);
+    setShow(true);
+  };
   const openStudio = () => {
     const instance = game.current;
     if (!instance) return;
@@ -520,11 +532,20 @@ export default function App() {
     best = completed.length ? Math.max(...completed.map((l) => l.score)) : 0;
   return (
     <main
-      className={`app ${mode === "menu" ? "on-menu" : "in-flight"} ${night ? "night" : ""} ${mode === "replay" ? "is-replaying" : ""}`}
+      className={`app ${mode === "menu" && !show ? "on-menu" : "in-flight"} ${night ? "night" : ""} ${mode === "replay" ? "is-replaying" : ""}`}
     >
       <div className="viewport" ref={viewport} />
       <div className="vignette" />
-      {aircraftId === "tern" && mode === "menu" && (
+      {show && game.current && (
+        <Suspense fallback={<div className="loading" role="dialog">Opening the airshow…</div>}>
+          <Airshow game={game.current} onExit={() => {
+            setSound(game.current?.audio.enabled ?? false);
+            setShow(false);
+            if (mode === "paused") game.current?.resume();
+          }} />
+        </Suspense>
+      )}
+      {aircraftId === "tern" && mode === "menu" && !show && (
         <dialog
           ref={debut}
           className="debut-film"
@@ -585,7 +606,7 @@ export default function App() {
           )}
         </div>
       )}
-      {mode === "menu" && (
+      {mode === "menu" && !show && (
         <>
           <div className="menu-wash" />
           <header className="header">
@@ -702,15 +723,26 @@ export default function App() {
               >
                 Free flight <ArrowRight size={17} />
               </button>
-              <button
-                className="text-button range-launch"
-                aria-label="Weapons sandbox"
-                disabled={launchDisabled || !supportsCombat(choice)}
-                onClick={() => fly(carrierMission)}
-              >
-                Weapons sandbox
-                <small>USS Nimitz</small>
-              </button>
+              {aircraftId === "tern" ? (
+                <button
+                  className="text-button range-launch"
+                  disabled={launchDisabled}
+                  onClick={flyDebut}
+                >
+                  Fly the debut
+                  <small>Interactive airshow</small>
+                </button>
+              ) : (
+                <button
+                  className="text-button range-launch"
+                  aria-label="Weapons sandbox"
+                  disabled={launchDisabled || !supportsCombat(choice)}
+                  onClick={() => fly(carrierMission)}
+                >
+                  Weapons sandbox
+                  <small>USS Nimitz</small>
+                </button>
+              )}
             </div>
             <button
               className="quick-help"
@@ -764,7 +796,8 @@ export default function App() {
                     style={{ color: "inherit", textUnderlineOffset: 3 }}
                   >
                     Explore the aircraft ↗
-                  </a>
+                  </a>{" · "}
+                  <button className="pilot-link" onClick={() => setPanel("pilot")}>Dress the pilot</button>
                 </p>
               </div>
               {aircraftId === "finch" ? (
@@ -857,7 +890,7 @@ export default function App() {
           </footer>
         </>
       )}
-      {mode !== "menu" && snapshot && (
+      {!show && mode !== "menu" && snapshot && (
         <>
           <FlightHud
             game={game.current}
@@ -870,6 +903,7 @@ export default function App() {
             voiceWarnings={voiceWarnings}
             map={<MiniMap snapshot={snapshot} mission={current} />}
             onToggleSound={toggleSound}
+            onFlyDebut={flyDebut}
             onOpenControls={() => openPanel("controls")}
           />
           {mode === "replay" && (
@@ -919,7 +953,7 @@ export default function App() {
           {toast}
         </div>
       )}
-      {mode === "paused" && !panel && !studioOpen && (
+      {!show && mode === "paused" && !panel && !studioOpen && (
         <div className="modal-scrim">
           <section
             className="pause-card"
@@ -955,6 +989,10 @@ export default function App() {
               <button onClick={() => setPanel("settings")}>
                 <Settings2 size={17} />
                 Settings
+              </button>
+              <button onClick={() => setPanel("pilot")}>
+                <Shirt size={17} />
+                Dress the pilot
               </button>
             </div>
             <ReplayDownload game={game.current} snapshot={snapshot} />
@@ -1034,7 +1072,7 @@ export default function App() {
           }}
         >
           <section
-            className={`panel ${panel === "missions" ? "mission-panel" : ""}`}
+            className={`panel ${panel === "missions" ? "mission-panel" : panel === "pilot" ? "pilot-dialog" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={panel}
@@ -1046,12 +1084,30 @@ export default function App() {
             >
               <X size={21} />
             </button>
+            {panel === "pilot" && (
+              <Suspense fallback={<p className="pilot-opening">Opening the locker room…</p>}>
+                <PilotPanel />
+              </Suspense>
+            )}
             {panel === "missions" && (
               <>
                 <div className="eyebrow">PICK YOUR LITTLE ADVENTURE</div>
                 <h2>Where to?</h2>
                 <p>A few minutes. A fresh perspective.</p>
                 <div className="mission-list">
+                  {aircraftId === "tern" && (
+                    <button className="mission-option" disabled={launchDisabled} onClick={flyDebut}>
+                      <span className="mission-number">27</span>
+                      <span className="mission-symbol"><Plane size={23} /></span>
+                      <span className="mission-text">
+                        <span className="tiny-label">TERN 27 AIRSHOW</span>
+                        <strong>Fly the debut</strong>
+                        <span>Thread the arch, fly inverted and lead the sunset split.</span>
+                      </span>
+                      <span className="mission-meta">6 acts<small>Practice available</small></span>
+                      <ArrowUpRight size={17} />
+                    </button>
+                  )}
                   {(aircraftId === "tomcat" ? [carrierMission, carrierLandingMission, combatMission, ...missions] : supportsCombat(choice) ? [carrierMission, combatMission, ...missions] : missions).map((m, i) => {
                     const Icon = icons[m.icon];
                     const medal = log
@@ -1180,6 +1236,10 @@ export default function App() {
                       <kbd>Space</kbd>
                     </span>
                   </div>
+                  {aircraftId === "tern" && <div>
+                    <span><b>Fly the debut</b><small>Space follows the airshow prompts. Try Z for the instrument panel and T for smoke. Escape pauses and opens act selection.</small></span>
+                    <span><kbd>Space</kbd><kbd>Z</kbd><kbd>T</kbd></span>
+                  </div>}
                   {aircraftId === "tern" && <div>
                     <span><b>Single shot / full sequence</b><small>Use Wing for the close-up camera cuts. Press L to reset after all four animations finish.</small></span>
                     <span><kbd>L</kbd><kbd>V</kbd></span>

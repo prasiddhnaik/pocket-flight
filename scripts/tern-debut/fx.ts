@@ -411,6 +411,7 @@ export function sequenceEffects(
   }
   return {
     update,
+    drones,
     followPose: flight.pose,
     poses: () =>
       drones.map((d) =>

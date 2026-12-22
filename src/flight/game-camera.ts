@@ -73,7 +73,7 @@ export type FlightCameraInput = {
 export function poseFlightCamera(o: FlightCameraInput) {
   const { camera, aircraft, physics: p, position, quaternion, orbit, dt } = o;
   if (o.mode === "wing" && aircraft.effects instanceof TernEffects) {
-    const target = aircraft.effects.wingView(camera, position, quaternion);
+    const target = aircraft.effects.wingView(camera, position, quaternion, p.grounded);
     const eye = camera.position;
     eye.y = Math.max(eye.y, Math.max(0, groundHeight(eye.x, eye.z)) + 1.25);
     camera.up.copy(Y).applyQuaternion(quaternion);

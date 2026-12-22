@@ -1,3 +1,4 @@
+import { samplePilotMotion } from "../aircraft/pilot-motion";
 import { TernEffects } from "../aircraft/tern/effects";
 import * as T from "three";
 import type { AircraftModel } from "../aircraft/aircraft";
@@ -119,6 +120,7 @@ export function poseReplay(o: ReplayPose, a: ReplayFrame, b: ReplayFrame, mix: n
     yaw: lerp(a.surfaces.yaw, b.surfaces.yaw),
     power: lerp(a.throttle, b.throttle),
   });
+  aircraft.pilotSkeleton?.flex(o.reducedMotion ? {} : samplePilotMotion(a.pilotMotion, b.pilotMotion, mix));
   aircraft.propellerMotion.apply({ angle: lerp(a.propAngle, b.propAngle), rpm: lerp(a.propRpm, b.propRpm) });
   const attitude = new T.Euler().setFromQuaternion(model.quaternion, "YXZ");
   aircraft.displays?.update(

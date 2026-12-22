@@ -26,6 +26,7 @@ The game requires a browser with WebGL. Runtime assets are already under `public
 | Experience                          | Local route                                             |
 | ----------------------------------- | ------------------------------------------------------- |
 | Game, HUD, replay, and Scene Studio | `/` — open Studio from the game UI                      |
+| Tern 27 airshow | Open `/?aircraft=tern` and choose **Fly the debut**. Use **Space** for the highlighted action, **C** to cycle views, **Z** for the instruments, **G** for gear and **T** for smoke. Fly through the six rings with the normal steering keys or engage **Line assist**. Manual steering cancels the assist. In Kite display, **L** runs one staged pass and **V** runs all remaining passes. **R** retries the current act. **Esc** pauses and offers six practice starts. **Watch debut** plays the original film separately. |
 | F-14A Tomcat | `/?aircraft=tomcat` starts in the pilot seat for land departures and free flight. Select **Weapons sandbox** to start aboard USS Nimitz off Anvil Key. Hold **Shift** to bring the engines up to launch power. Release **B** or **Space** if holding the brakes. The catapult releases automatically. Flight assist raises the nose at the bow. For manual flight, ease back with **↓** or **S** when the HUD prompts you. The mission picker also offers the Anvil Key runway under **Weapons sandbox**. Its on-screen controls show the keyboard shortcuts and remaining rounds. The carrier starts in chase view. Press **C** for the cockpit and **C** again for a low landing view. Select **Carrier landing** to practice with the gear and hook down. In normal flight, press **H** or tap **HOOK** to lower the Tomcat’s tailhook. Cross the wires on the angled deck from the stern. A catch idles the throttle and brakes the jet. Press **H** again once stopped to release the wire. Hold Z to zoom. In `/aircraft.html?aircraft=tomcat&view=gear`, switch between Clean and Landing to cycle the gear. Orbit or use Overview to inspect wing sweep. In **Cannon**, use **Hold to spin** to preview the animation on the jet or check **Isolate cannon** to orbit the model on its own. Select **Rocket pods** for a close-up of the sandbox pods. |
 | Fleet aircraft viewer | `/aircraft.html?aircraft=f15c` — inspect all seven aircraft and their moving systems |
 | Finch U-2 viewer                    | `/hangar.html`                                          |
@@ -105,6 +106,7 @@ output/          Local generated builds, reports, captures and working data
 | Terrain or scenery                      | [world/world.ts](src/world/world.ts), [world/terrain.ts](src/world/terrain.ts)                                                   | `tests/scenery.test.ts`, `tests/coastal-assets.test.ts`                         |
 | F-15C outer skin, pylons and gun clips    | [scripts/build-f15c-skin.py](scripts/build-f15c-skin.py), [aircraft/f15c/gun-spool.ts](src/aircraft/f15c/gun-spool.ts) | `tests/f15c-skin.test.ts`, `tests/f15c-gun-spool.test.ts`, `scripts/check-f15c-skin.py` |
 | Detail cockpits for the jets: gauges, live screens and HUD | [scripts/cockpit/kit.py](scripts/cockpit/kit.py) and one layout per jet beside it, [aircraft/cockpit-specs.ts](src/aircraft/cockpit-specs.ts), [aircraft/cockpit-state.ts](src/aircraft/cockpit-state.ts), [aircraft/cockpit-avionics.ts](src/aircraft/cockpit-avionics.ts) | `tests/cockpit-interiors.test.ts`; rebuild one with `bun run cockpit:build <id>` |
+| Pose, animate or dress the pilot: joints and limits, named poses, arm goals, camo, gear, the outfit panel | [docs/aircraft/PILOT_RIG.md](docs/aircraft/PILOT_RIG.md), [aircraft/pilot-skeleton.ts](src/aircraft/pilot-skeleton.ts), [aircraft/pilot-outfit.ts](src/aircraft/pilot-outfit.ts), [app/PilotPanel.tsx](src/app/PilotPanel.tsx), [scripts/refine-pilot.py](scripts/refine-pilot.py) | `bun run pilot:check`, `tests/pilot-rig.test.ts`; `bun run pilot:shot` draws any pose and outfit |
 | Seated pilot in every aircraft: eye fit, hands and feet on the controls, head folded away from the seat | [aircraft/pilot.ts](src/aircraft/pilot.ts), [scripts/fit.ts](scripts/fit.ts) (`bun run fit <id|all>` reports how the pilot fits a jet's cockpit), [scripts/measure-pilot-seats.ts](scripts/measure-pilot-seats.ts) → `aircraft/pilot-seats.json`, [scripts/build-pilot.py](scripts/build-pilot.py) | `tests/pilot.test.ts`; rebuild with `bun run pilot:build <unpacked download>`, remeasure seats after a cockpit rebuild |
 | Heron outer skin, modelled on the Grand Caravan | [scripts/build-heron-skin.py](scripts/build-heron-skin.py), [scripts/check-heron-skin.py](scripts/check-heron-skin.py) | `tests/heron-skin.test.ts`, `tests/heron.test.ts` |
 | Island trees: cheap models, one draw per kind and level | [scripts/build-tropical-trees.py](scripts/build-tropical-trees.py), [world/tree-field.ts](src/world/tree-field.ts) |
@@ -135,8 +137,9 @@ Each aircraft has its own folder under `src/aircraft/`. Start there when changin
 | [Aurelia](src/aircraft/aurelia/) | Design and mass budget, systems, landing gear, motion, and effects; the flown Phenom 300E-based airframe's tires, hinges and screens in `flight-model.ts` and `flight-displays.ts`; the in-flight cockpit's Citation CJ4-specification avionics in `pro-line.ts` and `pro-line-displays.ts` |
 | [F-14A Tomcat](src/aircraft/tomcat/) | Tandem cockpit, variable wing sweep, undercarriage, engine effects and island flight profile. The [flight asset](public/assets/tomcat-205.glb) includes the instrument pivots and gear rig. To rebuild the flight asset from the local authoring file `assets/f14a/Tomcat-205.glb`, run `node scripts/build-tomcat.mjs`. The separate wind tunnel covers fixed planforms. |
 | [Stormbird](src/aircraft/stormbird/) | Design and mass budget, systems, landing gear, configuration, measured geometry, contacts, kinematics, and mechanisms |
+| [Tern 27](src/aircraft/tern/) | Animated model bindings, wheel motion, contacts, instrument readout and timed effects. The jet uses Peregrine-based handling. |
 
-Every aircraft folder has `design.ts`, `systems.ts`, and `landing-gear.ts`. The design file groups that aircraft's component mass budget, geometry, aerodynamic coefficients, and propulsion data. Add future aircraft-specific parts beside these files.
+For a jet with its own flight model, follow the existing `design.ts`, `systems.ts`, and `landing-gear.ts` pattern. The design file groups that aircraft's component mass budget, geometry, aerodynamic coefficients, and propulsion data. Keep aircraft-specific parts in the jet's folder.
 
 The aircraft root owns shared assembly (`aircraft.ts`), mass calculations and the fleet design registry (`aircraft-design.ts`), shared gear contact calculations (`landing-gear.ts`), the systems registry, materials, cockpit displays, and jet helpers. Existing registry exports remain available to simulation and lab callers. Shared calibration datasets remain at the root; browser model assets retain their existing paths under `public/assets/`.
 
@@ -172,6 +175,10 @@ bun run aurelia:reference-check
 # Type-check and build the game/viewers and the private lab
 bun run build
 bun run lab:build
+
+# Play the built Tern 27 airshow end to end in a muted browser
+# Set BROWSER to the path to a Chromium executable if needed
+bun scripts/tern-debut/check-game.ts
 
 # Recheck links in the game's production output
 bun run repo:check --built
@@ -239,6 +246,23 @@ Use [package.json](package.json) for the complete command list. Common task grou
 Authoring sources under `assets/` and browser assets under `public/` have separate roles. Blender/CAD generation may require local source files, Python tooling, or the configured Blender installation. Soundtrack generation and verification use FFmpeg. These tools are optional for running the existing game.
 
 Ignored `assets/` and `output/` content can include editable masters, worktrees, backups, and verification evidence. Keep it unless a cleanup task explicitly covers it.
+
+### Build another jet
+
+Open the [Jet workshop](docs/aircraft/JET_WORKFLOW.html) locally or use the [Pocket Flight jet skill](.agents/skills/pocket-flight-jet/SKILL.md) with `$pocket-flight-jet`. The illustrated checklist follows the Tern 27 from three concepts to a playable debut.
+
+```sh
+# Example only. Choose an unused aircraft ID and a display name.
+bun run jet:start kestrel31 "Kestrel 31"
+# After defining the targets and modeling a unique atlas group, check it in Blender.
+bun run jet:audit assets/kestrel31/models/master.blend assets/kestrel31/review/hull.json
+# Compare both exports. Replace 0.001 m with the project's agreed world tolerance.
+bun run jet:check assets/kestrel31/flight/game/motion.glb public/assets/kestrel31.glb 0.001
+# Omit the last argument to measure world drift without enforcing a limit.
+bun run jet:check assets/kestrel31/flight/game/motion.glb public/assets/kestrel31.glb
+```
+
+Open `assets/kestrel31/workflow.html` and use **Save copy** to keep decisions and evidence with the project. The starter creates local authoring folders only. The [measurement guide](.agents/skills/pocket-flight-jet/references/measurements.md) includes the target JSON, Blender skill commands and review procedure. The audit needs Python 3, Blender and the installed `blender-core` runner. It checks world bounds, texel density, stretch and triangle overlap on one unique UV atlas at a time. The GLB comparison checks tags, local animation and tagged world origins. Inspect texture content, clearances, rotations and gameplay separately.
 
 <img src="docs/readme/divider-further-reading.svg" alt="" width="100%">
 

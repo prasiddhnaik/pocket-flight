@@ -3,6 +3,10 @@ fighter-pilot.glb is based on "Fighter Pilot Character"
 by SoftNote (https://sketchfab.com/softnote), licensed under CC-BY-4.0
 (http://creativecommons.org/licenses/by/4.0/).
 
-Changes for Pocket Flight: reduced from 143,051 to 42,524 triangles, the twelve 4K texture sets packed into one
-atlas, scaled to 1.83 m, turned to face forward and given a 19-bone skeleton for seating and hand/foot IK.
-Built by scripts/build-pilot-atlas.py and scripts/build-pilot.py.
+Changes for Pocket Flight: reduced from 143,051 to 61,095 triangles, the twelve 4K texture sets packed into one
+atlas, scaled to 1.83 m, turned to face forward and given a 63-bone skeleton for posing, seating
+and hand/foot IK. The helmet, collar, sleeves and gloves were smoothed and detailed, and the cloth made neutral so the
+game can colour it. Added for Pocket Flight: balaclava, night-vision goggles, kneeboard, thigh holster and pistol,
+survival radio, flares, rescue knife, watch, helmet strobe, shoulder patches and callsign, vest zip, seams and hem,
+and a woman's figure and matte black face as morph targets (scripts/shape-pilot-woman.ts and scripts/pilot-face.ts).
+Built by scripts/build-pilot-atlas.py, scripts/build-pilot.py and scripts/refine-pilot.py.

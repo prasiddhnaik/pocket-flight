@@ -1,3 +1,4 @@
+import type { PilotOffsets } from "../aircraft/pilot-motion";
 import type { TernEffects } from "../aircraft/tern/effects";
 import type { TernCues } from "../aircraft/tern/cues";
 import type * as T from "three";
@@ -63,6 +64,7 @@ export type Snapshot = {
   instruments: InstrumentData;
 };
 export type ReplayFrame = {
+  pilotMotion?: PilotOffsets;
   deckMotion?: FlightPhysics["deckMotion"];
   wire?: WirePose;
   gearPosition?: number;

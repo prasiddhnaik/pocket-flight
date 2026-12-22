@@ -1,7 +1,11 @@
 import * as T from "three";
+import { aircraftSky } from "../aircraft-finish";
 import { JetMotion, type JetInput } from "../jet-effects";
 
+import { ternWheels } from "./wheels";
+import { readout, type FlightReadout } from "./readout";
 import shots from "./shots.json";
+import { TernCrew } from "./crew";
 import { order, sequence, type TernCues } from "./cues";
 
 const singleLeadIn = 24 / 30;
@@ -11,31 +15,57 @@ const singleLeadIn = 24 / 30;
 export class TernEffects {
   readonly motion = new JetMotion(true);
   readonly gear = new T.Group();
+  readonly wheels: ReturnType<typeof ternWheels>;
   readonly wings: T.Object3D[];
   private readonly mixer: T.AnimationMixer;
   private readonly clips = new Map<string, T.AnimationAction>();
   private readonly gearAction: T.AnimationAction;
   private readonly lights: T.AnimationAction;
+  private readonly canopy: T.AnimationAction;
+  private display?: ReturnType<typeof readout>;
   private readonly nodes = new Map<string, T.Object3D>();
   private readonly hinges: ((pose: JetMotion) => void)[] = [];
-  private readonly crew: T.Object3D[] = [];
+  private readonly crew: TernCrew;
   private reduced = false;
   private readonly layers: T.Object3D[] = [];
   private readonly springs: ((distance: number) => void)[] = [];
   private cues: TernCues = [];
 
-  constructor(root: T.Group, animations: T.AnimationClip[]) {
+  constructor(
+    readonly root: T.Group,
+    readonly animations: T.AnimationClip[],
+  ) {
     this.mixer = new T.AnimationMixer(root);
+    const crew: T.Object3D[] = [];
     root.traverse((node) => {
       const key = node.userData.control;
       if (key) {
         this.nodes.set(key, node);
         if (key.includes(" / ")) this.layers.push(node);
       }
-      if (node.name === "Crew_mesh") this.crew.push(node);
+      if (node.name === "Crew_mesh") crew.push(node);
       if (!(node instanceof T.Mesh)) return;
       if (node instanceof T.SkinnedMesh) node.frustumCulled = false;
       const mat = node.material;
+      if (
+        mat.name.includes("Flight readout") &&
+        typeof document !== "undefined"
+      ) {
+        this.display = readout();
+        this.display.material.name = mat.name;
+        node.material = this.display.material;
+        node.renderOrder = 4;
+        return;
+      }
+      node.castShadow = !mat.transparent && !mat.name.startsWith("FX ");
+      if (mat.name.startsWith("Gear | ")) {
+        mat.envMap = aircraftSky();
+        mat.envMapIntensity = mat.metalness > 0.5 ? 1.05 : 0.28;
+      }
+      if (mat.name.includes("Smoke quartz")) {
+        mat.opacity = 0.3;
+        mat.roughness = 0.08;
+      }
       if (mat.map) mat.map.anisotropy = 4;
       if (mat.transparent) {
         mat.depthWrite = node.castShadow = false;
@@ -58,6 +88,7 @@ export class TernEffects {
       return node;
     };
     const body = part("Airframe");
+    this.crew = new TernCrew(root, crew);
     this.gear.name = "Tern gear";
     body.add(this.gear);
     for (const node of [...body.children]) {
@@ -82,6 +113,7 @@ export class TernEffects {
       return action;
     };
     this.gearAction = bind("Gear retract", () => true).play();
+    this.canopy = bind("Canopy", (key) => key === "Canopy").play();
     this.lights = bind("Flight controls", (key) =>
       key.startsWith("Pulse."),
     ).play();
@@ -119,16 +151,28 @@ export class TernEffects {
     for (const leg of ["Nose", "Main.L", "Main.R"]) {
       const spring = part(leg + " • spring");
       const z = spring.position.z;
+      const upper = part(leg + " • upper link");
+      const lower = part(leg + " • lower link");
+      // Equal-length torque links share one moving knee. The asset stores
+      // their pin spacing and arm length in the extended pose.
+      const { span, reach } = upper.userData;
+      const angle = (stroke: number) =>
+        Math.acos((span - stroke) / (2 * reach));
+      const rest = angle(0);
+      // Suspension is vertical travel. The exported struts telescope along
+      // their slanted rest axes, so the stroke must be slightly longer.
+      const axis = new T.Vector3(0, 0, 1).applyQuaternion(
+        spring.parent!.getWorldQuaternion(new T.Quaternion()),
+      );
       this.springs.push((distance) => {
-        spring.position.z = z + distance;
-      });
-      const axle = part(leg + " • axle");
-      const rest = axle.quaternion.clone();
-      this.hinges.push((m) => {
-        axle.quaternion.copy(rest);
-        axle.rotateX(-m.wheelDistance / (leg === "Nose" ? 0.295 : 0.423));
+        const stroke = distance / axis.y;
+        spring.position.z = z + stroke;
+        const bend = angle(stroke) - rest;
+        upper.rotation.x = bend;
+        lower.rotation.x = -bend;
       });
     }
+    this.wheels = ternWheels(this.nodes);
     const aperture = part("Exhaust • aperture");
     this.hinges.push((m) =>
       aperture.scale.set(1 + 0.136 * m.rpm, 1 + 0.136 * m.rpm, 1),
@@ -137,13 +181,24 @@ export class TernEffects {
   }
 
   reset(airborne = false) {
-    Object.assign(this.motion, new JetMotion(true), { gear: airborne ? 0 : 1 });
+    Object.assign(this.motion, new JetMotion(true), {
+      gear: airborne ? 0 : 1,
+      canopy: airborne ? 0 : 1,
+    });
     this.restore([]);
     this.pose();
+    this.setSuspension(0);
   }
 
-  cockpit(inside: boolean) {
-    for (const node of this.crew) node.visible = !inside;
+  get pilotSkeleton() { return this.crew.pilotSkeleton; }
+
+  cockpit(inside: boolean, data?: FlightReadout) {
+    this.crew.show(inside);
+    if (inside && data) this.display?.update(data);
+  }
+
+  dispose() {
+    this.crew.dispose();
   }
 
   setReducedMotion(value: boolean) {
@@ -224,7 +279,22 @@ export class TernEffects {
     camera: T.PerspectiveCamera,
     position: T.Vector3,
     rotation: T.Quaternion,
+    grounded = false,
   ) {
+    // Leave room for the whole airframe on the runway and between cuts.
+    // The animation cameras are very close to the wing and below the wheels.
+    if (grounded || !this.status.busy || this.reduced) {
+      const target = new T.Vector3(0, 0.2, -0.25)
+        .applyQuaternion(rotation)
+        .add(position);
+      const offset = new T.Vector3(-19, grounded ? 3.2 : 3.8, -11);
+      const halfHeight = Math.max(6, 11.4 / camera.aspect);
+      camera.fov = T.MathUtils.radToDeg(
+        2 * Math.atan(halfHeight / offset.length()),
+      );
+      camera.position.copy(offset.applyQuaternion(rotation)).add(target);
+      return target;
+    }
     const last = this.cues.at(-1);
     const frame = last ? 1 + (this.motion.time - last.start) * 30 : 1;
     const shot =
@@ -253,6 +323,9 @@ export class TernEffects {
   private pose() {
     this.gearAction.time =
       (1 - this.motion.gear) * this.gearAction.getClip().duration;
+    // The latter half of the baked clip runs from open to latched.
+    this.canopy.time =
+      (1 - 0.5 * this.motion.canopy) * this.canopy.getClip().duration;
     this.lights.time = this.motion.time % this.lights.getClip().duration;
     for (const { take, start } of this.cues) {
       const action = this.clips.get(take)!;
@@ -263,10 +336,12 @@ export class TernEffects {
       );
     }
     this.mixer.update(0);
+    this.crew.update();
     for (const layer of this.layers)
       layer.visible =
         layer.scale.y > 0.0001 &&
         !(this.reduced && layer.userData.control.endsWith(" / Bloom"));
     for (const hinge of this.hinges) hinge(this.motion);
+    this.wheels.pose(this.motion.gear, this.motion.wheelDistance);
   }
 }

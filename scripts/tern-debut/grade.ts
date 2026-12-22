@@ -1,10 +1,10 @@
 import * as T from "three";
-export function grade(g: T.WebGLRenderer, w: number, h: number) {
+export function grade(g: T.WebGLRenderer, w: number, h: number, samples = 4) {
   const create = (div: number) =>
     new T.WebGLRenderTarget(Math.round(w / div), Math.round(h / div), {
       type: T.HalfFloatType,
       depthBuffer: div === 1,
-      samples: div === 1 ? 4 : 0,
+      samples: div === 1 ? samples : 0,
     });
   const base = create(1),
     small = create(4),
@@ -57,7 +57,7 @@ export function grade(g: T.WebGLRenderer, w: number, h: number) {
  }`);
   const quad = new T.Mesh(new T.PlaneGeometry(2, 2), down);
   pass.add(quad);
-  return (s: T.Scene, c: T.Camera, t: number, exp: number) => {
+  const draw = (s: T.Scene, c: T.Camera, t: number, exp: number) => {
     g.setRenderTarget(base);
     g.render(s, c);
     g.shadowMap.autoUpdate = false;
@@ -76,4 +76,11 @@ export function grade(g: T.WebGLRenderer, w: number, h: number) {
     g.render(pass, eye);
     g.shadowMap.autoUpdate = true;
   };
+  return Object.assign(draw, {
+    dispose() {
+      for (const target of [base, small, wide]) target.dispose();
+      for (const material of [down, bloom, finish]) material.dispose();
+      quad.geometry.dispose();
+    },
+  });
 }

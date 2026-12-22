@@ -77,6 +77,9 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
     displays: null as CockpitDisplays | AureliaFlightDisplays | null,
     interior: null as CockpitInterior<CockpitState> | null,
     pilot: null as Pilot | null,
+    get pilotSkeleton() {
+      return this.effects instanceof TernEffects ? this.effects.pilotSkeleton : this.pilot?.skeleton;
+    },
     cockpit: (cockpitSpecs[id] ?? null) as CockpitSpec | null,
     effects: null as JetEffects | AureliaEffects | F15CEffects | TomcatEffects | TernEffects | null,
     cameraScale: id === "tern" ? 1 : id === "f15c" ? 1.9 : id === "aurelia" ? 1.8 : id === "heron" ? 1.55 : id === "finch" ? 1 : 1.4,
@@ -120,7 +123,8 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       if (id === "heron") return; // Rigid fixed legs; contact datums match the CAD.
       const travel = T.MathUtils.clamp(meters, 0, 0.16);
       if (model.effects) {
-        model.effects.setSuspension(id === "stormbird" || id === "tomcat" || id === "tern" ? travel : 0);
+        if (id === "tern") model.effects.setSuspension(model.bodyCompression(meters));
+        else model.effects.setSuspension(id === "stormbird" || id === "tomcat" ? travel : 0);
         return;
       }
       for (const name of [
@@ -142,7 +146,7 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       model.displays?.dispose();
       model.interior?.dispose();
       model.pilot?.dispose();
-      if (model.effects instanceof F15CEffects) model.effects.dispose();
+      if (model.effects instanceof F15CEffects || model.effects instanceof TernEffects) model.effects.dispose();
       disposeAircraft(group);
     },
   };
@@ -176,7 +180,7 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
         model.effects = tern;
         model.gear = tern.gear;
         model.wings = tern.wings;
-        group.add(gltf.scene);
+        group.add(gltf.scene, tern.wheels.contacts);
         return;
       }
       // The attack variant's root name selects its tactical finish.

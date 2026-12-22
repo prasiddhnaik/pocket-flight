@@ -5,9 +5,9 @@ const noise = (x: number, y: number, z: number) =>
   sin(x * 1.7 + sin(y + 0.13)) * cos(y * 1.48 + sin(z * 1.72)) +
   0.46 * sin(3.58 * x - 2.85 * y + z) * sin(z * 2.2 + 0.3) +
   0.2 * cos(7.3 * z + 3.7 * y + 2.3 * x);
-function rockSurface(arch: boolean, seed: number) {
-  const rows = arch ? 112 : 56,
-    sides = 76;
+function rockSurface(arch: boolean, seed: number, live: boolean) {
+  const rows = arch ? 112 : live ? 32 : 56,
+    sides = live && !arch ? 40 : 76;
   const geo = new T.BufferGeometry(),
     points: number[] = [],
     faces: number[] = [],
@@ -66,7 +66,7 @@ function rockSurface(arch: boolean, seed: number) {
   geo.computeVertexNormals();
   return geo;
 }
-export function islands() {
+export function islands(live = false) {
   const group = new T.Group();
   const stone = new T.ShaderMaterial({
     side: T.DoubleSide,
@@ -96,7 +96,7 @@ export function islands() {
   gl_FragColor=vec4(mix(rock,vec3(.61,.765,.89),1.-exp(-distanceToEye*.00106)),1.);
  }`,
   });
-  const walls = Array.from({ length: 6 }, (_, i) => rockSurface(false, i + 4));
+  const walls = Array.from({ length: 6 }, (_, i) => rockSurface(false, i + 4, live));
   function spire(
     x: number,
     z: number,
@@ -148,7 +148,7 @@ export function islands() {
         j,
       );
   }
-  const arch = new T.Mesh(rockSurface(true, 6), stone);
+  const arch = new T.Mesh(rockSurface(true, 6, live), stone);
   arch.position.set(0, -0.4, 674);
   group.add(arch);
   const cape = new T.Group();

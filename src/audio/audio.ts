@@ -59,6 +59,7 @@ export class FlightAudio {
     }
     void this.context.resume();
   }
+  get effectsOutput() { return this.master; }
   captureTrack() {
     if (!this.context || !this.windGain || !this.enabled)
       return null;
@@ -158,17 +159,20 @@ export class FlightAudio {
     oscillator.frequency.setTargetAtTime(state === "lock" ? 1320 : 260 + Math.sin(time * 22) * 45, now, .012);
     gain.gain.setTargetAtTime(state === "off" ? 0 : state === "lock" ? .05 : .035, now, .02);
   }
-  /** A low thump that falls off with distance and arrives with the speed of sound. */
-  blast(distance: number) {
-    if (!this.enabled || !this.context || !this.master) return;
-    const ctx = this.context;
+  private burstBuffer(ctx: AudioContext) {
     if (!this.blastNoise) {
       this.blastNoise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 1.4), ctx.sampleRate);
       const samples = this.blastNoise.getChannelData(0);
       for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3;
     }
+    return this.blastNoise;
+  }
+  /** A low thump that falls off with distance and arrives with the speed of sound. */
+  blast(distance: number) {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
     const source = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
-    source.buffer = this.blastNoise;
+    source.buffer = this.burstBuffer(ctx);
     filter.type = "lowpass";
     filter.frequency.value = Math.max(160, 1100 - distance * .5);
     gain.gain.value = Math.min(.5, 240 / (distance + 240));
@@ -178,10 +182,10 @@ export class FlightAudio {
   }
   /** The rush of a motor leaving the rail. */
   launch() {
-    if (!this.enabled || !this.context || !this.master || !this.cannonNoise && !this.blastNoise) return;
+    if (!this.enabled || !this.context || !this.master) return;
     const ctx = this.context;
     const source = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
-    source.buffer = this.blastNoise ?? this.cannonNoise!;
+    source.buffer = this.blastNoise ?? this.cannonNoise ?? this.burstBuffer(ctx);
     filter.type = "bandpass";
     filter.frequency.value = 1500;
     gain.gain.value = .14;

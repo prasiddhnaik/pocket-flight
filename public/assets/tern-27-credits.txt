@@ -13,3 +13,10 @@ The Blender file retains the pilot rig. The animated GLB includes the pilot skin
 motion of the seated skeleton. The original pilot remains in the Pocket Flight project.
 
 Game edition: reduced texture sizes and Meshopt compression for Pocket Flight.
+
+Airshow skies
+The live show uses reduced-resolution versions of the debut film's two sky photographs.
+Kloofendal 48d Partly Cloudy and Kloppenheim 06 are from Poly Haven under CC0.
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+https://polyhaven.com/a/kloppenheim_06_puresky
+https://polyhaven.com/license

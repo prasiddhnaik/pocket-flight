@@ -1,6 +1,11 @@
 import * as T from "three";
 import { aircraftSky } from "../aircraft-finish";
-import { JetMotion, type JetInput } from "../jet-effects";
+import {
+  JetMotion,
+  enginePlume,
+  lightOffKick,
+  type JetInput,
+} from "../jet-effects";
 
 import { ternWheels } from "./wheels";
 import { readout, type FlightReadout } from "./readout";
@@ -9,12 +14,16 @@ import { TernCrew } from "./crew";
 import { order, sequence, type TernCues } from "./cues";
 
 const singleLeadIn = 24 / 30;
+const flapTravel = T.MathUtils.degToRad(22); // The landing setting in the authored clips.
+const flame = { radius: 0.57, length: 6.4, inset: 0.2 };
 
 // The art file includes a staged flight on every take. Only mix the model and
 // effects tracks here so the game retains control of the aircraft and camera.
 export class TernEffects {
   readonly motion = new JetMotion(true);
   readonly gear = new T.Group();
+  // Kept beside the model root: the airshow clones the root and draws its own flame.
+  readonly exhaust = new T.Group();
   readonly wheels: ReturnType<typeof ternWheels>;
   readonly wings: T.Object3D[];
   private readonly mixer: T.AnimationMixer;
@@ -143,10 +152,10 @@ export class TernEffects {
     };
     for (const side of ["L", "R"]) {
       const sign = side === "L" ? 1 : -1;
-      hinge("Flap." + side, (m) => sign * m.flaps);
+      hinge("Flap." + side, (m) => sign * m.flaps * flapTravel);
       hinge("Aileron." + side, (m) => m.roll * 0.32);
       hinge("Tailplane." + side, (m) => -sign * m.pitch * 0.32);
-      hinge("Rudder." + side, (m) => m.yaw * 0.32);
+      hinge("Rudder." + side, (m) => -m.yaw * 0.32);
     }
     for (const leg of ["Nose", "Main.L", "Main.R"]) {
       const spring = part(leg + " • spring");
@@ -174,9 +183,37 @@ export class TernEffects {
     }
     this.wheels = ternWheels(this.nodes);
     const aperture = part("Exhaust • aperture");
-    this.hinges.push((m) =>
-      aperture.scale.set(1 + 0.136 * m.rpm, 1 + 0.136 * m.rpm, 1),
-    );
+    const plume = enginePlume(0, undefined, {
+      flameStyle: "afterburner",
+      flameBlending: "normal",
+      flameEmission: 1,
+      flameTint: [1, 1.25, 2.4],
+    });
+    const light = new T.PointLight("#ff792f", 0, 9, 2);
+    light.position.z = flame.inset + 0.5;
+    this.exhaust.name = "Tern exhaust";
+    aperture.getWorldPosition(this.exhaust.position);
+    this.exhaust.position.z -= flame.inset;
+    this.exhaust.add(plume, light);
+    this.hinges.push((m) => {
+      const open = 1 + 0.136 * m.rpm;
+      aperture.scale.set(open, open, 1);
+      const power = m.burner * (1 - m.damage);
+      const kick = this.reduced ? 0 : lightOffKick(m.lightOffAge) * power;
+      const flicker = this.reduced ? 1 : 1 + 0.018 * Math.sin(m.time * 47);
+      plume.visible = power > 0.01;
+      const radius = flame.radius * open * flicker;
+      const length =
+        flame.length * (0.28 + 0.72 * power) * flicker * (1 + 0.22 * kick);
+      // An unlit flame has no size, so it never counts in the model's bounds.
+      if (plume.visible) plume.scale.set(radius, radius, length);
+      else plume.scale.setScalar(0);
+      const { time, strength, gain } = plume.material.uniforms;
+      time.value = this.reduced ? 0 : m.time;
+      strength.value = power;
+      gain.value = 1 + 0.45 * kick;
+      light.intensity = plume.visible ? 3 * power + 6 * kick : 0;
+    });
     this.reset(true);
   }
 
@@ -342,6 +379,6 @@ export class TernEffects {
         layer.scale.y > 0.0001 &&
         !(this.reduced && layer.userData.control.endsWith(" / Bloom"));
     for (const hinge of this.hinges) hinge(this.motion);
-    this.wheels.pose(this.motion.gear, this.motion.wheelDistance);
+    this.wheels.pose(this.motion.gear, this.motion.wheelDistance, this.motion.gearSteering);
   }
 }

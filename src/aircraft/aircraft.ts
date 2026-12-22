@@ -180,7 +180,7 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
         model.effects = tern;
         model.gear = tern.gear;
         model.wings = tern.wings;
-        group.add(gltf.scene, tern.wheels.contacts);
+        group.add(gltf.scene, tern.exhaust, tern.wheels.contacts);
         return;
       }
       // The attack variant's root name selects its tactical finish.

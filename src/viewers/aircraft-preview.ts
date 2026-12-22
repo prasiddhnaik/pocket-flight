@@ -17,7 +17,7 @@ export function previewCapabilities(id: AircraftId) {
     sweep: id === "tomcat",
     tomcatDetail: id === "tomcat",
     canopy: id === "peregrine" || id === "stormbird" || id === "f15c",
-    burner: id === "tomcat" || id === "peregrine" || id === "stormbird" || id === "f15c",
+    burner: id === "tomcat" || id === "peregrine" || id === "stormbird" || id === "f15c" || id === "tern",
     nozzles: id === "f15c",
     cannon: id === "f15c" || id === "tomcat",
     fuelSystem: id === "f15c",

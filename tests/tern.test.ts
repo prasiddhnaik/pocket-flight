@@ -18,6 +18,8 @@ import { TernEffects } from "../src/aircraft/tern/effects";
 import { isTernCues, order } from "../src/aircraft/tern/cues";
 import { initialJetInput } from "../src/aircraft/jet-effects";
 import { FlightPhysics } from "../src/flight/physics";
+import { aircraftAerodynamics } from "../src/flight/aerodynamics";
+import { aircraftDesign } from "../src/aircraft/aircraft-design";
 import { parseAircraftChoice } from "../src/app/flight-ui";
 import { groundAt } from "../src/world/terrain";
 
@@ -200,6 +202,30 @@ test("rolling down the runway keeps all Tern tires upright and in contact", () =
   }
 });
 
+test("Tern nose tires follow the steering command without losing contact or carrying steering into the bay", () => {
+  const { fx, scene, node } = setup();
+  const nose = node("Nose • axle");
+  const axis = (leg: Object3D) => new Vector3(0, 0, 1).transformDirection(leg.matrixWorld);
+  fx.reset(false);
+  const steer = (gearPosition: number, gearSteering: number) => {
+    fx.update(1 / 60, { ...input, grounded: true, groundSpeed: 6, gearPosition, gearSteering });
+    scene.updateMatrixWorld(true);
+    return axis(nose);
+  };
+  for (const command of [-1, 1, 0.5, 0]) {
+    const direction = steer(1, command);
+    expect(direction.z).toBeCloseTo(-Math.sin(0.4 * command), 3);
+    expect(Math.abs(direction.y)).toBeLessThan(0.001);
+    expect(new Box3().setFromObject(nose, true).min.y).toBeCloseTo(-2.444, 2);
+    for (const side of ["L", "R"])
+      expect(axis(node("Main." + side + " • axle")).x).toBeCloseTo(1, 3);
+  }
+  for (const gear of [0.7, 0.25, 0]) {
+    const straight = steer(gear, 0);
+    expect(steer(gear, 1).distanceTo(straight)).toBeLessThan(0.0001);
+  }
+});
+
 test("Tern struts absorb vertical travel and shadows follow each tire at rotation", () => {
   const { fx, node, scene } = setup();
   const plane = new Group();
@@ -309,4 +335,124 @@ test("Tern torque links stay pinned through suspension movement and gear cycling
     }
   }
   expect(node("Door Main • forward.L").visible).toBeTrue();
+});
+
+test("the single afterburner sits in the nozzle, follows the throttle and goes out", () => {
+  const { fx, node, scene } = setup();
+  const plane = new Group().add(scene, fx.exhaust);
+  const plumes = fx.exhaust.children.filter((o) => o instanceof Mesh);
+  expect(plumes).toHaveLength(1);
+  const [plume] = plumes;
+  const fly = (throttle: number, seconds: number, damage = 0) => {
+    for (let i = 0; i < seconds * 60; i++)
+      fx.update(1 / 60, { ...input, throttle, burner: throttle > 0.9, damage });
+  };
+  expect(plume.visible).toBeFalse();
+  fly(0.85, 8);
+  expect(plume.visible).toBeFalse();
+  fly(1, 0.3);
+  const partial = plume.scale.z;
+  expect(plume.visible).toBeTrue();
+  fly(1, 8);
+  expect(plume.scale.z).toBeGreaterThan(partial);
+  // The flame starts just inside the lip, extends aft and stays in the open petals.
+  plane.position.set(40, 300, -90);
+  plane.rotation.set(0.2, 0.7, -0.4);
+  plane.updateMatrixWorld(true);
+  const aperture = node("Exhaust • aperture");
+  const lip = plane.worldToLocal(aperture.getWorldPosition(new Vector3()));
+  const start = plane.worldToLocal(plume.localToWorld(new Vector3()));
+  const end = plane.worldToLocal(plume.localToWorld(new Vector3(0, 0, 1)));
+  expect(Math.hypot(start.x - lip.x, start.y - lip.y)).toBeLessThan(0.001);
+  expect(lip.z - start.z).toBeGreaterThan(0);
+  expect(lip.z - start.z).toBeLessThan(0.4);
+  expect(end.z).toBeGreaterThan(lip.z + 4);
+  expect(aperture.scale.x).toBeGreaterThan(1.13);
+  expect(plume.scale.x / aperture.scale.x).toBeGreaterThan(0.5);
+  expect(plume.scale.x / aperture.scale.x).toBeLessThan(0.63);
+  // Replays restore a pose with no elapsed time.
+  const lit = { ...fx.motion };
+  fly(0.5, 3);
+  expect(plume.visible).toBeFalse();
+  Object.assign(fx.motion, lit);
+  fx.update(0, input);
+  expect(plume.visible).toBeTrue();
+  fly(0, 3);
+  expect(plume.visible).toBeFalse();
+  fly(1, 9, 1);
+  expect(plume.visible).toBeFalse();
+  Object.assign(fx.motion, lit);
+  fx.reset(true);
+  expect(plume.visible).toBeFalse();
+  // The airshow clones the model root and draws its own exhaust.
+  expect(scene.getObjectById(plume.id)).toBeUndefined();
+});
+
+test("Tern control surfaces deflect the way the jet turns, within the authored flap travel", () => {
+  const { fx, node, scene } = setup();
+  // Find the rearmost vertex, then see where a deflection takes it.
+  const trailing = (key: string, change: Partial<typeof input>) => {
+    const vertices = () => {
+      scene.updateMatrixWorld(true);
+      const points: Vector3[] = [];
+      node(key).traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        const p = o.geometry.attributes.position;
+        for (let i = 0; i < p.count; i++)
+          points.push(new Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld));
+      });
+      return points;
+    };
+    fx.update(0.001, input);
+    const rest = vertices();
+    const aft = rest.reduce((best, p, i) => (p.z > rest[best].z ? i : best), 0);
+    fx.update(0.001, { ...input, ...change });
+    return vertices()[aft].sub(rest[aft]);
+  };
+  for (const side of ["L", "R"]) {
+    expect(trailing("Rudder." + side, { yaw: 1 }).x).toBeGreaterThan(0.1);
+    expect(trailing("Tailplane." + side, { pitch: 1 }).y).toBeGreaterThan(0.1);
+    const roll = trailing("Aileron." + side, { roll: 1 }).y;
+    expect(side === "L" ? -roll : roll).toBeGreaterThan(0.1);
+    fx.update(0.001, input);
+    const flap = node("Flap." + side), rest = flap.quaternion.clone();
+    fx.update(0.001, { ...input, flaps: 1 });
+    expect((flap.quaternion.angleTo(rest) * 180) / Math.PI).toBeCloseTo(22, 1);
+  }
+});
+
+test("Tern shares Peregrine aerodynamics, and other jets keep their own", () => {
+  const moment = (id: "tern" | "peregrine" | "f15c", alpha: number) =>
+    aircraftAerodynamics(
+      aircraftDesign(id),
+      new Vector3(0, -100 * Math.sin(alpha), -100 * Math.cos(alpha)),
+      new Vector3(),
+      new Quaternion(),
+      400,
+      aircraftDesign(id).nominal.cg,
+      new Vector3(0.6, 0, 0),
+    ).moment.toArray();
+  for (const alpha of [-0.05, 0.05, 0.2, 0.4])
+    expect(moment("tern", alpha)).toEqual(moment("peregrine", alpha));
+  expect(moment("f15c", 0.05)).not.toEqual(moment("peregrine", 0.05));
+});
+
+test("Tern holds its nose down until rotation speed, like the other jets", () => {
+  for (const id of ["tern", "peregrine"] as const) {
+    const p = new FlightPhysics();
+    p.aircraftId = id;
+    p.beginnerAssist = false;
+    p.reset(false);
+    const roll = { pitch: 0, roll: 0, yaw: 0, throttle: 1, brake: false };
+    const knots = () => p.airspeed * 1.943844;
+    while (knots() < p.profile.rotationKnots - 2 && p.flightTime < 15) {
+      p.step(1 / 60, roll);
+      expect(Math.abs(p.pitch)).toBeLessThan(0.0175);
+    }
+    expect(knots()).toBeGreaterThan(p.profile.rotationKnots - 3);
+    while (p.grounded && p.flightTime < 15)
+      p.step(1 / 60, { ...roll, pitch: p.pitch < 0.14 ? 0.3 : 0 });
+    expect(p.grounded).toBeFalse();
+    expect(p.health).toBe(100);
+  }
 });

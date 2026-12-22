@@ -271,7 +271,7 @@ export function aircraftAerodynamics(
     Math.cos(flow.beta) ** 2;
   const controlEffectiveness = 1 - 0.65 * separation; // Explicit engineering assumption, not measured tail blanketing.
   const pitchDamping =
-    design.id === "peregrine" || design.id === "stormbird"
+    design.id === "peregrine" || design.id === "tern" || design.id === "stormbird"
       ? interpolate(
           fighterAlphaDegrees,
           fighterPitchDamping,

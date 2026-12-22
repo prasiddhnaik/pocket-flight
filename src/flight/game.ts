@@ -517,7 +517,7 @@ export class PocketFlight {
       : !p.jet
         ? `Hold Shift to add throttle. ${rotate}`
         : this.aircraft.id === "tern"
-          ? `Hold Shift for thrust. ${rotate} Use Wing for close-ups once airborne.`
+          ? `Hold Shift for thrust. ${rotate} Full power lights the afterburner. Use Wing for close-ups once airborne.`
         : this.aircraft.id === "stormbird"
           ? `Hold Shift for thrust. ${rotate} Stormbird accelerates quickly; plan a longer approach.`
           : this.aircraft.id === "aurelia"

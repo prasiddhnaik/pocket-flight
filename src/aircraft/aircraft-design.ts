@@ -174,7 +174,9 @@ function createAircraftDesign(id: AircraftId) {
   // The Tern is a visual aircraft with the game's existing Peregrine handling.
   if (id === "tern") return {
     ...buildDesign("peregrine"), id,
-    provenance: "Tern 27 uses the Peregrine game flight profile with its own visual rig and ground contacts.",
+    // One engine on the centreline. The twin's lower thrust line lifts the nose too early on the Tern's gear.
+    propulsion: { ...propulsion.peregrine, thrustCenter: [0, -0.026, 7.97] as const },
+    provenance: "Tern 27 uses the Peregrine game flight profile with its own thrust line, visual rig and ground contacts.",
   };
   return buildDesign(id);
 }

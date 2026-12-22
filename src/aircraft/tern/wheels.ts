@@ -36,18 +36,21 @@ export function ternWheels(nodes: ReadonlyMap<string, T.Object3D>) {
       contacts.add(patch);
       return { patch, offset };
     });
-    return { axle, rest, radius, patches, swing };
+    return { axle, rest, radius, patches, swing, nose: name === "Nose" };
   });
 
   return {
     contacts,
-    pose(gear: number, distance?: number) {
-      for (const { swing, axle, rest, radius } of wheels) {
+    pose(gear: number, distance?: number, steering = 0) {
+      for (const { swing, axle, rest, radius, nose } of wheels) {
         // The doors have independent pivots. Cull the mechanical assembly
         // only after the last door is shut, including during replay seeks.
         swing.visible = gear > 0;
         if (distance === undefined) continue;
         axle.quaternion.copy(rest);
+        // Match wheel-contact.ts at full extension. Turn the pair about its
+        // upright hub before rolling it, then centre it as the gear folds.
+        if (nose) axle.rotateY(steering * 0.4 * T.MathUtils.smoothstep(gear, 0.85, 1));
         axle.rotateZ(-distance / radius);
       }
     },

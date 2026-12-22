@@ -22,6 +22,8 @@ This is the current `pocket-flight-site` checkout. The sibling `pocket-flight` r
 
 ## Check a change
 
+Pocket Flight targets desktop only. Use desktop viewports for game and lab browser checks.
+
 1. For non-trivial work, run `code-review-graph status`; build a missing graph or update a stale one. Verify graph findings against source.
 2. Run `bun run repo:check` after moving a file or changing an import or navigation link.
 3. Run focused tests, then the active suite with `bun run test` when the change affects multiple features. Unscoped discovery can include historical nested projects.

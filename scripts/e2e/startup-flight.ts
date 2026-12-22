@@ -110,7 +110,8 @@ const browser = await chromium.launch({ headless: true, args: ["--use-angle=swif
 const results: Result[] = [];
 try {
   for (const choice of choices.filter((c) => !only || c === only)) {
-    const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    // Exercise the desktop layout while keeping SwiftShader's drawing buffer at 640 × 360.
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 0.5 });
     const errors: string[] = [], started = Date.now();
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });

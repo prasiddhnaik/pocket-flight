@@ -83,17 +83,12 @@ async (page) => {
     "Pilot view restores opaque aircraft materials",
   );
   await canvas.screenshot({ path: "output/finch-rebuilt-pilot-view.png" });
-  await page.setViewportSize({ width: 390, height: 844 });
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth + 1,
     ),
-    "Pilot-view and mechanism controls fit mobile without overflow",
+    "Pilot-view and mechanism controls fit the desktop viewport",
   );
-  await page
-    .locator(".mechanics-toolbar")
-    .screenshot({ path: "output/finch-rebuilt-mobile-controls.png" });
-  await page.setViewportSize({ width: 1440, height: 1000 });
   await page
     .getByRole("button", { name: "Cockpit close-up", exact: true })
     .click();

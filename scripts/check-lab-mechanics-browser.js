@@ -155,17 +155,12 @@ async (page) => {
   await page
     .getByRole("button", { name: "Run mechanical showcase", exact: true })
     .click();
-  await page.setViewportSize({ width: 390, height: 844 });
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth + 1,
     ),
-    "Mechanism controls fit the mobile viewport",
+    "Mechanism controls fit the desktop viewport",
   );
-  await page
-    .locator(".mechanics-toolbar")
-    .screenshot({ path: "output/mechanics-mobile-controls.png" });
-  await page.setViewportSize({ width: 1440, height: 1000 });
   assert(
     evidence.errors.length === 0,
     "No browser or shader errors during mechanical inspection",

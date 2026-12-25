@@ -2,6 +2,7 @@ import type { Primitive } from "@gltf-transform/core";
 import { smoothstep } from "three/src/math/MathUtils.js";
 import rig from "../src/aircraft/pilot-rig.json";
 import { redlineCut as cut } from "../src/aircraft/pilot-suits";
+import { addMidpoints } from "./pilot-surface";
 
 type Point = [number, number, number];
 const bell = (x: number, span: number) => Math.exp(-((x / span) ** 2));
@@ -88,32 +89,7 @@ export function redlineTunic(mesh: Primitive) {
       c = triangles[i + 2];
     if (part.getScalar(a) === torso) split(midpoint(a, a), midpoint(b, b), midpoint(c, c));
   }
-  const count = start + pairs.length;
-  for (const attr of mesh.listAttributes()) {
-    const size = attr.getElementSize(),
-      old = attr.getArray()!;
-    const data = old instanceof Uint8Array ? new Uint8Array(count * size) : new Float32Array(count * size);
-    data.set(old);
-    for (const [i, [a, b]] of pairs.entries())
-      for (let k = 0; k < size; k++) data[(start + i) * size + k] = (data[a * size + k] + data[b * size + k]) / 2;
-    attr.setArray(data);
-  }
-  // Joint IDs are categorical. Merge by bone before keeping the four strongest influences.
-  const joints = mesh.getAttribute("JOINTS_0")!.getArray()!,
-    weights = mesh.getAttribute("WEIGHTS_0")!.getArray()!;
-  for (const [i, [a, b]] of pairs.entries()) {
-    if (a === b) continue;
-    const merged = new Map<number, number>();
-    for (const corner of [a, b])
-      for (let n = corner * 4; n < corner * 4 + 4; n++) merged.set(joints[n], (merged.get(joints[n]) ?? 0) + weights[n]);
-    const keep = [...merged].sort((a, b) => b[1] - a[1]).slice(0, 4);
-    const total = keep.reduce((sum, [, w]) => sum + w, 0);
-    for (let k = 0; k < 4; k++) {
-      const n = (start + i) * 4 + k;
-      joints[n] = keep[k]?.[0] ?? 0;
-      weights[n] = (keep[k]?.[1] ?? 0) / total;
-    }
-  }
+  addMidpoints(mesh, pairs);
   indices.setArray(new Uint32Array(triangles));
   return start;
 }

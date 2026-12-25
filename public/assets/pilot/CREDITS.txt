@@ -3,7 +3,7 @@ fighter-pilot.glb is based on "Fighter Pilot Character"
 by SoftNote (https://sketchfab.com/softnote), licensed under CC-BY-4.0
 (http://creativecommons.org/licenses/by/4.0/).
 
-Pocket Flight adapts the original 143,051-triangle character into a shared 248,773-triangle model with all gear
+Pocket Flight adapts the original 143,051-triangle character into a shared 262,459-triangle model with all gear
 and outfit variants. The twelve 4K texture sets were packed into one atlas. The model was scaled to 1.83 m,
 turned to face forward and given a 63-bone skeleton for posing, seating and hand/foot IK.
 The helmet, collar, sleeves and gloves were smoothed and detailed, and the cloth made neutral so the

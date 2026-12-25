@@ -85,3 +85,40 @@ export function closeNeck(mesh: Primitive) {
   if (face.includes(-1)) throw new Error("The gap beside the zip has moved");
   indices.setArray(index.concat(face).some((i) => i > 65535) ? new Uint32Array([...index, ...face]) : new Uint16Array([...index, ...face]));
 }
+
+/** Append a vertex halfway along each pair, in order. A pair may name points added before it, or one point twice to copy it. */
+export function addMidpoints(mesh: Primitive, pairs: readonly (readonly [number, number])[]) {
+  const start = mesh.getAttribute("POSITION")!.getCount();
+  const count = start + pairs.length;
+  for (const attr of mesh.listAttributes()) {
+    const size = attr.getElementSize(),
+      old = attr.getArray()!;
+    const data = old instanceof Uint8Array ? new Uint8Array(count * size) : new Float32Array(count * size);
+    data.set(old);
+    for (const [i, [a, b]] of pairs.entries())
+      for (let k = 0; k < size; k++) data[(start + i) * size + k] = (data[a * size + k] + data[b * size + k]) / 2;
+    attr.setArray(data);
+  }
+  // Joint IDs are categorical, so merge by bone. Only four fit on a vertex. Take the fifth's weight off the others too:
+  // a bone then fades out from point to point, where dropping it outright would put a step in the cloth.
+  const joints = mesh.getAttribute("JOINTS_0")!.getArray()!,
+    weights = mesh.getAttribute("WEIGHTS_0")!.getArray()!,
+    whole = new Map<number, Map<number, number>>();
+  const influences = (i: number) => whole.get(i) ?? new Map([0, 1, 2, 3].filter((k) => weights[i * 4 + k] > 0).map((k) => [joints[i * 4 + k], weights[i * 4 + k]]));
+  for (const [i, [a, b]] of pairs.entries()) {
+    if (a === b) {
+      if (whole.has(a)) whole.set(start + i, whole.get(a)!);
+      continue;
+    }
+    const merged = new Map<number, number>();
+    for (const corner of [a, b]) for (const [bone, w] of influences(corner)) merged.set(bone, (merged.get(bone) ?? 0) + w / 2);
+    whole.set(start + i, merged);
+    const most = [...merged].sort((a, b) => b[1] - a[1]), spare = most[4]?.[1] ?? 0, keep = most.slice(0, 4).map(([bone, w]) => [bone, w - spare]);
+    const total = keep.reduce((sum, [, w]) => sum + w, 0);
+    for (let k = 0; k < 4; k++) {
+      const n = (start + i) * 4 + k;
+      joints[n] = keep[k]?.[0] ?? 0;
+      weights[n] = (keep[k]?.[1] ?? 0) / total;
+    }
+  }
+}

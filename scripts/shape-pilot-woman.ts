@@ -15,6 +15,7 @@ import { collar, face, helmetTrim, refineHead, tuckStrap } from "./pilot-face";
 import { polishKit } from "./pilot-helmet";
 import { shapeFigures } from "./pilot-figure";
 import { tailorHolster } from "./pilot-holster";
+import { refineChest } from "./pilot-chest";
 import { Triangle, Vector3 } from "three";
 import { smoothstep } from "three/src/math/MathUtils.js";
 import { builds, morphs, type Build } from "../src/aircraft/pilot-outfit";
@@ -47,7 +48,7 @@ const LONG: Record<string, readonly [bust: typeof BUST, seat: typeof SEAT]> = {
 /** They also sit a little prouder, and the flares lower, clear of the vest and belt that the bust pushes out: at the average, then again for a full step of the slider. */
 const CLEAR: Record<string, V> = { flares: [0, -0.009, -0.005], radio: [0, -0.004, -0.007] };
 /** What a full step of each slider adds: metres for the bust, seat and shoulders, a share of the girth or width for the rest. */
-const MORE: Build = { bust: 0.033, seat: 0.022, hips: 0.045, waist: 0.07, shoulders: 0.01, arms: 0.065, legs: 0.07 };
+const MORE: Build = { bust: 0.023, seat: 0.022, hips: 0.045, waist: 0.07, shoulders: 0.01, arms: 0.065, legs: 0.07 };
 const AVERAGE = Object.fromEntries(builds.map(({ id }) => [id, 0])) as Build;
 /** Size of the sleeve near the armpit, which needs its room to fold, and from the elbow. */
 const ARM_SIZE = [0.98, 0.92] as const;
@@ -199,7 +200,7 @@ export function shaped(p: V, part: string, arm: number, more = AVERAGE, fitGear 
     const front = smoothstep(ahead, 0.015, 0.075) * trunk;
     const centre = bell(x, 0.033) * bell(y - 1.31, 0.077);
     const band = bell(y - 1.192, 0.039) * bell(x, 0.16);
-    nz -= front * ((0.022 + 0.018 * more.bust) * centre + 0.012 * band);
+    nz -= front * ((0.016 + 0.004 * more.bust) * centre + 0.012 * band);
   }
   if (fitGear && part === "legs") {
     // Curve the rear yoke down to the centre seam and taper the cloth at the waist.
@@ -221,7 +222,7 @@ export function shaped(p: V, part: string, arm: number, more = AVERAGE, fitGear 
       const clasp = bell(y - 1.307, 0.054) * centre;
       const shoulder = bell(y - 1.423, 0.059);
       const front = smoothstep(ahead, 0.015, 0.075);
-      nz -= front * ((0.019 + 0.013 * more.bust) * clasp + (0.005 - 0.001 * more.bust) * shoulder);
+      nz -= front * ((0.008 + 0.001 * more.bust) * clasp + (0.005 - 0.001 * more.bust) * shoulder);
       nz -= snug * centre * (0.010 * bell(y - 1.28, 0.04) + 0.004 * bell(y - 1.05, 0.055));
       nz += front * (0.005 + 0.004 * more.bust) * bell(y - 1.204, 0.033) * bell(x, 0.079);
       // Draw the risers into the hollow of the back and wrap the leg loops under the seat.
@@ -377,6 +378,8 @@ export async function shapeWoman(input: string, output: string) {
         polishKit(primitive);
       }
       const finishHolster = primitive.getAttribute("_SEWN") ? tailorHolster(primitive) : null;
+      // The holster renumbers the points, so it has to come first.
+      const rounded = finishHolster ? refineChest(primitive, (bone) => ARM.test(joints[bone])) : () => null;
       const tunic = finishHolster ? redlineTunic(primitive) : Infinity;
       const read = (name: string) => primitive.getAttribute(name)!, positions = read("POSITION"), normals = read("NORMAL"), count = positions.getCount();
       const points = Array.from({ length: count }, (_, i) => positions.getElement<V>(i, [0, 0, 0])), parts = Array.from({ length: count }, (_, i) => rig.parts[Math.round(read("_PART").getScalar(i))]);
@@ -422,7 +425,8 @@ export async function shapeWoman(input: string, output: string) {
             return base.map((v, k) => v + opened[k] - q[k]) as V;
           };
           const from = before ? move(at, before) : at;
-          const to = move(at, after).map((v, k) => v + (fitGear ? CLEAR[HARD[part]]?.[k] ?? 0 : 0));
+          const round = target === "woman" ? rounded(i)?.toArray() : null;
+          const to = move(at, after).map((v, k) => v + (fitGear ? CLEAR[HARD[part]]?.[k] ?? 0 : 0) + (round?.[k] ?? 0));
           if (Math.hypot(...to.map((v, k) => v - from[k])) < (before ? 1.5e-4 : 2e-5)) continue; // Too little to see, and every point kept is a download.
           moved++;
           const faces = (sliders: Build | null) => (hard || !sliders ? n : sleeves ? uncoveredFacing(p, n, arm, target === "rolledSleeves") : facing(p, n, (q) => move(q, sliders))), was = faces(before), now = faces(after);

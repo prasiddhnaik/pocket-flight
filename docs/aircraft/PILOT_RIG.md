@@ -15,7 +15,7 @@ bun run pilot:check
 - `pilot:shot` draws a sheet with the game's own materials in a few seconds, without opening the game. Views: `body`, `head`, `chest`, `arm`, `legs`, `back`, `hand`, `gear`, `holster`.
 - `--turn 0,90,180` adds views from further round, and `--outfit '{"figure":"woman"}'` draws the woman.
 - Use `--model output/trial.glb` to inspect a trial build with the current materials. Omit it to load the game asset.
-- `pilot:check` tests both figures, each with every size at either end. It fails on broken weights, uneven sides, a joint that turns the wrong way, a missed arm goal, or, in any named or strained pose, skin that tears, a sleeve that caves in or a strap that slides off the cloth. Run it after changing the model, the rig or a pose.
+- `pilot:check` tests both figures, each with every size at either end. It fails on broken weights, uneven sides, a joint that turns the wrong way, a missed arm goal, or, in any named or strained pose, skin that tears, a sleeve that caves in or a strap that slides off the cloth. It also fails when an elbow, wrist, hip, knee or ankle pinches as it bends, or when a hand that the locker room rests on the body hangs clear of it or sinks in. Run it after changing the model, the rig or a pose.
 
 ## Axes
 
@@ -37,7 +37,7 @@ pilot.pose({
 
 `pose()` starts from rest every time, so nothing builds up between calls. Named poses include `rest`, `stand`, `herStand`, `seated`, `salute`, `herSalute`, `thumbsUp`, `herThumbsUp` and `wave`.
 
-The locker room's **Stand** button uses [lockerPose(outfit, seconds)](../../src/aircraft/pilot-stance.ts). The man rests both arms by his sides. On the standard women's cut the right hand comes up to the harness when the vest is on and the collar is off. Valkyrie and the other fitted suits rest that hand on the hip. Redline shifts her weight and rests her left hand at the belt. The clock drives breathing, a small head turn and a weight shift with the feet planted. With the visor open she also blinks and glances sideways. Pause the motion at the top left of the preview. Reduced motion and `pilot:shot --pose locker` use a still frame. None of this changes the cockpit pose.
+The locker room's **Stand** button uses [lockerPose(outfit, seconds)](../../src/aircraft/pilot-stance.ts). The man rests both arms by his sides. On the standard women's cut the right hand lies flat on the vest, fingers over the harness strap, when the vest is on and the collar is off. Valkyrie and the other fitted suits rest that hand on the hip. Redline shifts her weight and rests her left hand at the belt. The clock drives breathing, a small head turn and a weight shift with the feet planted. With the visor open she also blinks and glances sideways. Pause the motion at the top left of the preview. Reduced motion and `pilot:shot --pose locker` use a still frame. None of this changes the cockpit pose.
 
 In `herStand` the woman rests her left hand on her hip with her weight on the right leg. The salute and thumbs-up use a squarer stance. Use `standing("salute", figure)` or `standing("thumbsUp", figure)` to select the matching stance, wrist position and finger angles. In `pilot:shot`, use `--pose herSalute,herThumbsUp` to inspect her gestures.
 

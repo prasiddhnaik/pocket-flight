@@ -228,7 +228,9 @@ The site is hosted on Vercel (project `pocket-flight`). `main` goes to productio
 | Pilot fit in all seven aircraft variants | `bun run fit all --strict` |
 | Startup and a 20 s flight in each aircraft (serve the build first: `bunx vite preview --host 127.0.0.1 --port 4173`) | `bun run e2e` |
 
-On GitHub the startup and flight check saves screenshots of each aircraft as run artifacts.
+The browser check uses hardware acceleration when available. To compare the same flight on the CPU, run `bun run e2e --only finch --swiftshader`. The log identifies the renderer and shows the time spent in each phase.
+
+GitHub runs Chromium on a virtual display with Mesa software rendering. To reproduce that setup on Linux with Mesa and Xvfb installed, run `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a bun run e2e --mesa --only finch`. Each job saves cockpit and chase screenshots and a timing summary as run artifacts.
 
 ## Asset and tool workflows
 

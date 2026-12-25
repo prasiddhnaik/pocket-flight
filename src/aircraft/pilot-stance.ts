@@ -7,6 +7,11 @@ const loose: HandPose = {
   thumb: [5, 7, 5], spread: { index: -3, little: 5 },
 };
 
+/** Fingers laid along the harness strap, close to flat, with the thumb out of the way under the palm's edge. */
+const strapHand: HandPose = {
+  index: [16, 2, 1], middle: [18, 5, 1], ring: [21, 7, 1], little: [25, 8, 1], thumb: [-16, 6, 8], spread: { thumb: 15 },
+};
+
 /** A quick close, slower release and a small sideways glance in millimetres. */
 export function lockerEyes(seconds: number) {
   const t = seconds % 13;
@@ -21,7 +26,7 @@ export function lockerEyes(seconds: number) {
 export function lockerPose(outfit: Outfit, seconds = 0): PilotPose {
   const { figure, suit, build, gear } = outfit;
   const man = figure === "man", red = suit === "redline";
-  const tactical = !man && !suit;
+  const tactical = !man && !suit, onStrap = gear.harness && gear.vest && !gear.collar;
   const t = Number.isFinite(seconds) ? seconds : 0;
   const phase = 2 * Math.PI * t / (man ? 4.6 : tactical ? 3.8 : red ? 5.1 : 4.25);
   const breath = Math.sin(phase) + 0.13 * Math.sin(phase * 2);
@@ -55,12 +60,12 @@ export function lockerPose(outfit: Outfit, seconds = 0): PilotPose {
       upperarm_L: { spread: -31 + clearance, bend: -2 }, forearm_L: { bend: 19, twist: -5 },
       upperarm_R: { spread: -29 + clearance, bend: -3 }, forearm_R: { bend: 16 + breath },
     },
-    // One gloved hand rests against the shoulder strap. Lower it if the rig is removed.
-    arms: gear.harness && gear.vest && !gear.collar ? {
-      R: { wrist: [0.136, 1.305, -0.17 - build.bust * 0.018], elbow: [0.6, -1, 0.1],
-        fingers: [-0.48, 0.86, 0.12], palm: [0, 0.2, 1] },
+    // One gloved hand lies flat on the vest with its fingers over the shoulder strap. Lower it if the rig is removed.
+    arms: onStrap ? {
+      R: { wrist: [0.129, 1.316, -0.125 - build.bust * 0.0135], elbow: [0.81, -0.97, -0.1],
+        fingers: [-0.67, 0.62, -0.09], palm: [-0.68, -0.2, 1] },
     } : undefined,
-    hands: { R: "relaxed", L: loose },
+    hands: { R: onStrap ? strapHand : "relaxed", L: loose },
   };
 
   if (red) return {

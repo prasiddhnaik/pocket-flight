@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import * as T from "three";
-import { bodies, checkPilotRig } from "../scripts/check-pilot-rig";
+import { bodies, checkPilotRig, checkRestingHands } from "../scripts/check-pilot-rig";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
 import { averageBuild, builds, defaultOutfit, defaultWoman, dress, flightSuits, gear, hiddenParts, parseOutfit, presetOutfit, presets, presetsFor, seated, setOutfit, shape, wardrobe, wears, wornOf } from "../src/aircraft/pilot-outfit";
 import { fittedLegs, headgear, optic, suits, trim, underCollar, underHarness, underVest, visorHardware } from "../src/aircraft/pilot-suits";
@@ -21,6 +21,10 @@ for (const [name, body] of Object.entries(bodies)) {
     expect((await checkPilotRig(undefined, body)).problems).toEqual([]);
   });
 }
+
+test("a hand the locker room rests on the body touches it, and Tactical's lies flat on the harness strap", async () => {
+  expect(await checkRestingHands()).toEqual([]);
+});
 
 test("the fitted suit follows each side independently without moving the head, wrists or other side", async () => {
   const { scene, skeleton } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;

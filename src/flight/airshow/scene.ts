@@ -35,6 +35,21 @@ function matchDepth(scene: T.Scene) {
       m.fragmentShader.replace(/}\s*$/, "\n#include <logdepthbuf_fragment>\n}");
   });
 }
+/** The display clips animate the Tern's own crew. Leave the player's fitted
+ * pilot on the flight rig so the lead and wingmen each have only one pilot. */
+export function cloneAirshowJet(root: T.Group, player?: T.Object3D) {
+  const jet = clone(root) as T.Group;
+  // TernCrew seats the figure directly under root. SkeletonUtils preserves child order.
+  if (player?.parent === root) jet.children[root.children.indexOf(player)].removeFromParent();
+  const crew = jet.getObjectsByProperty("name", "Crew_mesh");
+  return {
+    jet,
+    showCrew(visible: boolean) {
+      for (const node of crew) node.visible = visible;
+    },
+  };
+}
+
 export async function prepareShow(game: PocketFlight) {
   const rig = game.aircraft.effects;
   if (!(rig instanceof TernEffects))
@@ -52,19 +67,17 @@ export async function prepareShow(game: PocketFlight) {
     focus = V();
   const sky = coast(scene),
     shore = course(scene);
-  const plane = new T.Group(),
-    jet = clone(rig.root) as T.Group;
+  const plane = new T.Group();
+  const { jet, showCrew } = cloneAirshowJet(rig.root, rig.pilotSkeleton?.root);
   // SkeletonUtils may express the menu's 180° yaw as two Euler half-turns.
   jet.quaternion.identity();
   plane.add(jet);
   scene.add(plane);
-  const nodes = new Map<string, T.Object3D>(),
-    crew: T.Object3D[] = [];
+  const nodes = new Map<string, T.Object3D>();
   const hud = readout();
   const shared = new Set<T.Material | T.BufferGeometry>();
   jet.traverse((o) => {
     if (o.userData.control) nodes.set(o.userData.control, o);
-    if (o.name === "Crew_mesh") crew.push(o);
     o.visible = true;
     o.frustumCulled = false;
     if (!(o instanceof T.Mesh)) return;
@@ -197,7 +210,7 @@ export async function prepareShow(game: PocketFlight) {
     const view = frame(r, camera, focus, plane);
     if (view.cockpit || !r.act) hud.update(r);
     plane.visible = !view.hide;
-    for (const o of crew) o.visible = !view.cockpit;
+    showCrew(!view.cockpit);
     const { glass, gear, mixer, flight, weapons } = anim;
     glass.time = 2 + r.canopy * 2;
     gear.time = 4 * (1 - r.gear);

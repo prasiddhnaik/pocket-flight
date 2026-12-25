@@ -1,4 +1,6 @@
 import * as T from "three";
+import { drawHud } from "../cockpit-avionics";
+import type { CockpitState } from "../cockpit-state";
 
 export type FlightReadout = {
   time: number;
@@ -11,10 +13,10 @@ export type FlightReadout = {
 };
 
 // The Tern uses one full UV rectangle for its combiner. Each scene owns its own texture.
-export function readout() {
+function panel(width: number, height: number) {
   const canvas = document.createElement("canvas");
-  canvas.width = 480;
-  canvas.height = 384;
+  canvas.width = width;
+  canvas.height = height;
   const c = canvas.getContext("2d")!;
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
@@ -26,6 +28,27 @@ export function readout() {
     side: T.DoubleSide,
     forceSinglePass: true,
   });
+  return { c, texture, material };
+}
+
+// This 220 × 182 mm panel is below eye level. Repeat the fighter instruments
+// about the panel centre, keeping the true outside marker in the flight view.
+export function fighterReadout() {
+  const { c, texture, material } = panel(700, 560);
+  material.toneMapped = false;
+  let last = -1;
+  function update(state: CockpitState) {
+    if (state.time >= last && state.time - last < 1 / 30) return;
+    last = state.time;
+    drawHud(c, 700, 560, state, { distance: 0.567, height: 0.182, eyeAbove: 0 });
+    texture.needsUpdate = true;
+  }
+  return { update, material };
+}
+
+// The debut has its own choreography, metric altitude and instrument timing.
+export function readout() {
+  const { c, texture, material } = panel(480, 384);
   let last = -1;
   function update(r: FlightReadout) {
     if (r.time >= last && r.time - last < 0.05) return;

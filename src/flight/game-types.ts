@@ -11,7 +11,29 @@ import type { CombatFrame } from "./combat/tape";
 import type { FlightPhysics } from "./physics";
 export type CameraMode = "chase" | "cockpit" | "landing" | "cinematic" | "wing";
 export type GameMode = "menu" | "playing" | "paused" | "result" | "replay";
+export type ScopeContact = { id: string; x: number; z: number } & (
+  | { kind: "drone" }
+  | { kind: "missile"; distance: number }
+);
+export type Sortie = {
+  load: number;
+  seconds: number;
+  wave: number;
+  score: number;
+  destroyed: number;
+  hull: number;
+  cooldown: number;
+  radio: string;
+  flash: number;
+  selected?: string;
+  pursuing: boolean;
+  returning: boolean;
+  contacts: ScopeContact[];
+  arrow: Snapshot["target"];
+};
+
 export type Snapshot = {
+  sortie?: Sortie;
   tern?: TernEffects["status"];
   speed: number;
   altitude: number;
@@ -21,12 +43,25 @@ export type Snapshot = {
   heading: number;
   verticalSpeed: number;
   wind: number;
+  windFrom: number | null;
+  groundSpeed: number;
+  fineControl: boolean;
+  track: number | null;
+  approach: {
+    whiteLights: number;
+    correction: string;
+    flare: boolean;
+    brakeEarly: boolean;
+    gearUp: boolean;
+  } | null;
+  flightPath: { x: number; y: number } | null;
   time: number;
   ring: number;
   totalRings: number;
   objective: string;
   hint: string;
   stall: boolean;
+  engineOut: boolean;
   crashed: boolean;
   grounded: boolean;
   onDeck?: boolean;
@@ -52,7 +87,7 @@ export type Snapshot = {
   z: number;
   pitch: number;
   roll: number;
-  target: { x: number; y: number; distance: number; visible: boolean } | null;
+  target: { x: number; y: number; distance: number; visible: boolean; angle: number } | null;
   camera: CameraMode;
   mode: GameMode;
   fps: number;

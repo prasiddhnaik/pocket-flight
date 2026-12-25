@@ -7,6 +7,7 @@ import {
   Object3D,
   PerspectiveCamera,
   Quaternion,
+  Raycaster,
   Vector3,
   type AnimationClip,
   Group,
@@ -16,6 +17,10 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { TernEffects } from "../src/aircraft/tern/effects";
 import { isTernCues, order } from "../src/aircraft/tern/cues";
+import { combatAircraft, supportsCombat } from "../src/aircraft/weapons/combat-loadouts";
+import { CombatSimulation } from "../src/flight/combat/simulation";
+import { captureCombat, ReplayCombat } from "../src/flight/combat/tape";
+import { CombatVisuals } from "../src/flight/combat/visuals";
 import { initialJetInput } from "../src/aircraft/jet-effects";
 import { FlightPhysics } from "../src/flight/physics";
 import { aircraftAerodynamics } from "../src/flight/aerodynamics";
@@ -74,6 +79,78 @@ test("Tern loads in the fleet and its contact height matches the compressed flig
   expect(wheels.getWorldPosition(new Vector3()).y).toBeGreaterThan(-1);
   expect(fx.motion.gear).toBe(0);
 });
+test("Tern sandbox uses the four authored pivots and restores the display after replay and rearm", () => {
+  expect(supportsCombat("tern")).toBe(true);
+  expect(combatAircraft("tern", new Group())).toBeNull();
+  const { fx, scene, node } = setup();
+  const jet = new Group();
+  jet.add(scene);
+  jet.position.set(-170, 350, 210);
+  jet.rotation.set(0.12, -0.83, 0.41);
+  const pose = { position: jet.position, quaternion: jet.quaternion, velocity: new Vector3() };
+  const target = new Vector3(0, 0, -600).applyQuaternion(jet.quaternion).add(jet.position);
+  const config = combatAircraft("tern", jet)!;
+  expect(config.gun).toBeTruthy();
+  const sim = new CombatSimulation(config.hardpoints, config.loadout, [
+    { id: "drone", kind: "air", position: target, health: 3, radius: 6, respawn: 0 },
+  ]);
+  const live = new CombatVisuals(sim, jet);
+  live.update(0, []);
+  jet.updateMatrixWorld(true);
+  const visible = (art: CombatVisuals) => art.mounted.children.filter((m) => m.visible).length;
+  expect(visible(live)).toBe(4);
+  expect(sim.ammunition("rocket")).toBe(2);
+  expect(sim.ammunition("missile")).toBe(2);
+  for (const id of order) {
+    const rail = node(id);
+    const body = rail.children.find((c) => c instanceof Mesh)!;
+    const mount = live.mounted.getObjectByName("Combat_store_" + rail.name)!;
+    const display = mount.children[0] as Mesh;
+    expect(rail.visible).toBe(false);
+    expect(display.geometry).toBe(body.geometry);
+    expect(mount.getWorldPosition(new Vector3()).distanceTo(rail.getWorldPosition(new Vector3()))).toBeLessThan(0.001);
+    const original = new Box3().setFromObject(body, true);
+    const mounted = new Box3().setFromObject(display, true);
+    expect(original.min.distanceTo(mounted.min)).toBeLessThan(0.001);
+    expect(original.max.distanceTo(mounted.max)).toBeLessThan(0.001);
+  }
+  const frames = [{ t: 0, combat: captureCombat(sim, []) }];
+  expect(sim.trigger("missile", true, pose)).toBe(false);
+  sim.trigger("missile", false, pose);
+  for (let i = 0; i < 65; i++) sim.step(1 / 60, pose, () => 0);
+  for (const [kind, id] of [["rocket", "SBL-01"], ["missile", "RME-01"], ["rocket", "SBL-02"], ["missile", "RME-02"]] as const) {
+    expect(sim.trigger(kind, true, pose)).toBe(true);
+    sim.trigger(kind, false, pose);
+    expect(sim.projectiles.at(-1)!.position.distanceTo(node(id).getWorldPosition(new Vector3()))).toBeLessThan(0.001);
+    live.update(0, []);
+    expect(visible(live)).toBe(4 - sim.projectiles.length);
+    frames.push({ t: frames.length, combat: captureCombat(sim, []) });
+  }
+  const replay = new ReplayCombat("tern", jet, () => 0, () => false);
+  live.show(false);
+  replay.visuals.show(true);
+  for (const time of [0, 4, 2, 0]) {
+    replay.pose(frames, time, 800);
+    expect(visible(replay.visuals)).toBe(4 - time);
+    expect(order.every((key) => !node(key).visible)).toBe(true);
+  }
+  replay.dispose();
+  live.show(true);
+  sim.rearm();
+  live.update(0, []);
+  expect(visible(live)).toBe(4);
+  live.dispose();
+  expect(order.every((key) => node(key).visible)).toBe(true);
+  fx.play(false);
+  expect(fx.status.remaining).toBe(3);
+  const rail = node("SBL-02");
+  rail.userData.storeLoad = "invalid";
+  expect(combatAircraft("tern", jet)).toBeNull();
+  rail.userData.storeLoad = "sable";
+  rail.removeFromParent();
+  expect(combatAircraft("tern", jet)).toBeNull();
+});
+
 test("solo actions preserve the flight pose, support overlap and reset every model", () => {
   const { fx, node } = setup();
   const positions = order.map((id) => node(id).position.clone());
@@ -335,6 +412,41 @@ test("Tern torque links stay pinned through suspension movement and gear cycling
     }
   }
   expect(node("Door Main • forward.L").visible).toBeTrue();
+});
+
+test("the Tern plume draws in front of the nozzle rim when viewed across it", () => {
+  const { scene, fx } = setup();
+  const plane = new Group().add(scene, fx.exhaust);
+  plane.position.set(230, 650, -975);
+  plane.rotation.set(0.3, -1.2, 0.85);
+  for (let n = 0; n < 60; n++)
+    fx.update(1 / 60, { ...input, throttle: 1, burner: true, powerResolved: true });
+  plane.updateMatrixWorld(true);
+  const plume = fx.exhaust.children.find((o) => o instanceof Mesh)!;
+  // Trace rays through the hot centreline just aft of the GLB's 8.098 m lip.
+  // The volume's depth sample must not lie behind the emitting gas, or the
+  // metal rim will occlude the flame even when it is in front of the rim.
+  for (const [x, y, z] of [[4, 1.6, 15], [-5, -2, 16], [0, 4.5, 28], [11, 0.25, 10.4]]) {
+    const eye = plane.localToWorld(new Vector3(x, y, z));
+    const gas = plane.localToWorld(new Vector3(0, -0.026, 8.95));
+    const ray = new Raycaster(eye, gas.clone().sub(eye).normalize());
+    const [sample] = ray.intersectObject(plume);
+    expect(sample.distance).toBeLessThan(eye.distanceTo(gas));
+  }
+});
+
+test("Tern ignition tracks the flight engine's 88 to 100 percent power band", () => {
+  const { fx } = setup();
+  for (const fps of [30, 60, 120]) {
+    fx.reset(true);
+    for (const throttle of [0.88, 0.94, 1, 0.75]) {
+      for (let n = 0; n < fps / 2; n++)
+        fx.update(1 / fps, { ...input, throttle, burner: true, powerResolved: true });
+      expect(fx.motion.rpm).toBeCloseTo(throttle, 5);
+      expect(fx.motion.burner).toBeCloseTo(throttle === 1 ? 1 : throttle === 0.94 ? 0.5 : 0, 2);
+    }
+    expect(fx.exhaust.children.find((o) => o instanceof Mesh)?.visible).toBeFalse();
+  }
 });
 
 test("the single afterburner sits in the nozzle, follows the throttle and goes out", () => {

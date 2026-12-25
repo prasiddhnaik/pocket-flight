@@ -88,7 +88,7 @@ test("brakes hold full power, release starts the stroke and runway reset disconn
   expect(groundAt(p.position.x, p.position.z).runway).toBe(rangeRunway);
 });
 
-for (const id of ["tomcat", "finch", "peregrine", "stormbird", "f15c"] as const) {
+for (const id of ["tomcat", "tern", "finch", "peregrine", "stormbird", "f15c"] as const) {
   for (const assisted of [true, false])
     test(`${id} clean ${assisted ? "assisted" : "manual"} carrier departure`, () => {
       const p = new FlightPhysics();
@@ -194,7 +194,7 @@ test("catapult animation follows the aircraft, folds away, then rewinds determin
   const puff = new Vector3().fromBufferAttribute(cloud, 12);
   expect(trail.visible).toBe(true);
   expect(trail.geometry.drawRange.count).toBeGreaterThan(90);
-  for (const id of ["tomcat", "finch", "f15c", "peregrine", "stormbird"] as const) {
+  for (const id of ["tomcat", "tern", "finch", "f15c", "peregrine", "stormbird"] as const) {
     update(mid, 4.5, { ...shot, axleZ: noseWheelZ(id) });
     expect(mid.z + noseWheelZ(id) - (nimitz.z + shuttle.position.z)).toBeCloseTo(0.64);
   }

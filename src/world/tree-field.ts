@@ -3,8 +3,9 @@ import * as T from "three";
 // The island's trees, built to cost almost nothing. Models come from scripts/build-tropical-trees.py.
 //
 // There is one draw per kind and level, however many trees exist, and no scene object per tree or
-// per cell. Trees are grouped once into grid cells; when the camera has moved enough, the cells in
-// view are copied into each draw's buffer. Lighting is worked out per vertex, so a leaf pixel only
+// per cell. Trees are grouped once into grid cells; when the camera has moved enough, cells that
+// came into view, left it or changed level are swapped in or out of each draw's buffer, and only
+// that part goes to the GPU. Lighting is worked out per vertex, so a leaf pixel only
 // costs fog and tone mapping, and there is no transparency, so nothing is shaded twice.
 
 export type TreeSite = {
@@ -29,7 +30,10 @@ export const SHRUB_REACH = 300;
 /** Cells this close draw even when behind the camera, so their shadows stay on the ground in view. */
 const ALWAYS_NEAR = 170;
 const REFRESH_DISTANCE = 6;
-const REFRESH_TURN = 0.998;
+/** About 3.6 degrees about any axis, as a quaternion dot product. Rolling moves the view's corners too. */
+const REFRESH_TURN = 0.9995;
+/** Share by which the view can widen or narrow, from zoom, field of view or window shape. */
+const REFRESH_WIDTH = 0.01;
 
 /** Far away, gaps between trees are smaller than a pixel, so most of them can go. */
 export function keptFraction(distance: number) {
@@ -43,18 +47,65 @@ export function levelAt(distance: number, levels: number) {
   return Math.min(level < 0 ? TREE_LEVELS.length : level, levels - 1);
 }
 
-type Cell = { x: number; y: number; z: number; radius: number; ranges: Map<string, [number, number]> };
+/** The trees one draw shows, packed at the front of its buffer in no particular order. */
+class TreeDraw {
+  readonly buffer: Float32Array;
+  count = 0;
+  /** Slots written since the last upload: the first, and one past the last. */
+  changedFrom = Infinity;
+  changedTo = 0;
+  private readonly trees: Int32Array;
+  private readonly holes: number[] = [];
 
-/** Sorts sites into cells once, then fills draw buffers from them in a few microseconds. */
+  /** `packed` and `slots` belong to the kind: every tree's numbers, and its slot in whichever draw has it. */
+  constructor(private readonly packed: Float32Array, private readonly slots: Int32Array) {
+    this.buffer = new Float32Array(packed.length);
+    this.trees = new Int32Array(slots.length);
+  }
+
+  add(tree: number) {
+    this.put(tree, this.holes.pop() ?? this.count++);
+  }
+
+  remove(tree: number) {
+    this.holes.push(this.slots[tree]);
+  }
+
+  /** Moves trees from the end into any holes left over, last hole first so the end is never a hole. */
+  close() {
+    if (!this.holes.length) return;
+    this.holes.sort((a, b) => b - a);
+    for (const hole of this.holes) if (hole !== --this.count) this.put(this.trees[this.count], hole);
+    this.holes.length = 0;
+  }
+
+  uploaded() {
+    this.changedFrom = Infinity;
+    this.changedTo = 0;
+  }
+
+  private put(tree: number, slot: number) {
+    this.trees[slot] = tree;
+    this.slots[tree] = slot;
+    const from = tree * TREE_STRIDE, to = slot * TREE_STRIDE;
+    for (let i = 0; i < TREE_STRIDE; i++) this.buffer[to + i] = this.packed[from + i];
+    if (slot < this.changedFrom) this.changedFrom = slot;
+    if (slot >= this.changedTo) this.changedTo = slot + 1;
+  }
+}
+
+/** One cell's trees of one kind, and how many of them are in which draw. Level -1 is none. */
+type Run = { kind: string; draws: TreeDraw[]; start: number; count: number; level: number; shown: number };
+type Cell = { x: number; y: number; z: number; radius: number; runs: Run[]; inView: boolean };
+
+/** Sorts sites into cells once, then keeps draw buffers in step with the view in a few microseconds. */
 export class TreeBuckets {
   readonly kinds: string[];
   readonly cells: Cell[] = [];
-  private readonly packed = new Map<string, Float32Array>();
   /** Per kind, per level: what the next draw should show. */
-  readonly buffers = new Map<string, Float32Array[]>();
-  readonly counts = new Map<string, number[]>();
+  readonly draws = new Map<string, TreeDraw[]>();
 
-  constructor(sites: readonly TreeSite[], private readonly levels: Record<string, number>) {
+  constructor(sites: readonly TreeSite[], levels: Record<string, number>) {
     this.kinds = Object.keys(levels);
     const grouped = new Map<string, TreeSite[]>();
     for (const site of sites) {
@@ -63,13 +114,14 @@ export class TreeBuckets {
       list.push(site);
       grouped.set(key, list);
     }
+    const packed = new Map<string, Float32Array>();
     const cursor = new Map<string, number>();
     for (const kind of this.kinds) {
       const total = sites.filter((site) => site.kind === kind).length;
-      this.packed.set(kind, new Float32Array(total * TREE_STRIDE));
+      const data = new Float32Array(total * TREE_STRIDE), slots = new Int32Array(total);
+      packed.set(kind, data);
       cursor.set(kind, 0);
-      this.buffers.set(kind, Array.from({ length: levels[kind] }, () => new Float32Array(total * TREE_STRIDE)));
-      this.counts.set(kind, new Array(levels[kind]).fill(0));
+      this.draws.set(kind, Array.from({ length: levels[kind] }, () => new TreeDraw(data, slots)));
     }
     for (const list of grouped.values()) {
       let x = 0,
@@ -84,12 +136,12 @@ export class TreeBuckets {
       y /= list.length;
       z /= list.length;
       let radius = 0;
-      const ranges = new Map<string, [number, number]>();
+      const runs: Run[] = [];
       for (const kind of this.kinds) {
         const own = list.filter((site) => site.kind === kind);
         if (!own.length) continue;
         const start = cursor.get(kind)!;
-        const data = this.packed.get(kind)!;
+        const data = packed.get(kind)!;
         own.forEach((site, i) => {
           const at = (start + i) * TREE_STRIDE;
           data[at] = site.x;
@@ -102,38 +154,47 @@ export class TreeBuckets {
           data[at + 7] = site.shade;
           radius = Math.max(radius, Math.hypot(site.x - x, site.y - y, site.z - z) + site.scale * (kind === "palm" ? 12 : 3.4));
         });
-        ranges.set(kind, [start, own.length]);
+        runs.push({ kind, draws: this.draws.get(kind)!, start, count: own.length, level: -1, shown: 0 });
         cursor.set(kind, start + own.length);
       }
-      this.cells.push({ x, y, z, radius, ranges });
+      this.cells.push({ x, y, z, radius, runs, inView: false });
     }
   }
 
-  /** Copies every cell in view into the buffer for its level. */
+  get buffers() {
+    return new Map(Array.from(this.draws, ([kind, row]) => [kind, row.map((draw) => draw.buffer)]));
+  }
+
+  get counts() {
+    return new Map(Array.from(this.draws, ([kind, row]) => [kind, row.map((draw) => draw.count)]));
+  }
+
+  /** Puts every cell in view into the draw for its level, touching only cells that changed. */
   fill(position: T.Vector3, frustum: T.Frustum, zoom = 1) {
-    for (const kind of this.kinds) this.counts.get(kind)!.fill(0);
     const sphere = TreeBuckets.sphere;
     for (const cell of this.cells) {
-      const distance = Math.hypot(cell.x - position.x, cell.y - position.y, cell.z - position.z);
-      if (distance > ALWAYS_NEAR) {
-        sphere.center.set(cell.x, cell.y, cell.z);
-        sphere.radius = cell.radius;
-        if (!frustum.intersectsSphere(sphere)) continue;
-      }
+      const distance = sphere.center.set(cell.x, cell.y, cell.z).distanceTo(position);
+      sphere.radius = cell.radius;
+      const inView = distance <= ALWAYS_NEAR || frustum.intersectsSphere(sphere);
+      if (!inView && !cell.inView) continue;
+      cell.inView = inView;
       const seen = distance / zoom;
       const kept = keptFraction(seen);
-      for (const [kind, [start, count]] of cell.ranges) {
-        if (kind === "shrub" && seen > SHRUB_REACH) continue;
-        const level = levelAt(seen, this.levels[kind]);
-        const shown = kept === 1 ? count : Math.ceil(count * kept);
-        const used = this.counts.get(kind)!;
-        this.buffers.get(kind)![level].set(
-          this.packed.get(kind)!.subarray(start * TREE_STRIDE, (start + shown) * TREE_STRIDE),
-          used[level] * TREE_STRIDE,
-        );
-        used[level] += shown;
+      const coarseness = levelAt(seen, Infinity);
+      for (const run of cell.runs) {
+        const drawn = inView && !(run.kind === "shrub" && seen > SHRUB_REACH);
+        const level = drawn ? Math.min(coarseness, run.draws.length - 1) : -1;
+        const shown = drawn ? Math.ceil(run.count * kept) : 0;
+        if (level === run.level && shown === run.shown) continue;
+        // Thinning at the same level only moves the difference.
+        const same = level === run.level ? Math.min(shown, run.shown) : 0;
+        for (let i = same; i < run.shown; i++) run.draws[run.level].remove(run.start + i);
+        for (let i = same; i < shown; i++) run.draws[level].add(run.start + i);
+        run.level = level;
+        run.shown = shown;
       }
     }
+    for (const row of this.draws.values()) for (const draw of row) draw.close();
   }
 
   private static sphere = new T.Sphere();
@@ -184,7 +245,7 @@ const CASTS_SHADOW: Record<string, number> = { broadleaf: 2, round: 2, tall: 2, 
 
 export class TreeField extends T.Group {
   private readonly buckets: TreeBuckets;
-  private readonly draws = new Map<string, { mesh: T.Mesh; geometry: T.InstancedBufferGeometry; buffer: T.InstancedInterleavedBuffer }[]>();
+  private readonly draws: { draw: TreeDraw; mesh: T.Mesh; geometry: T.InstancedBufferGeometry; buffer: T.InstancedInterleavedBuffer }[] = [];
   private readonly lit = {
     sunDirection: { value: new T.Vector3(0, 1, 0) },
     sunLight: { value: new T.Vector3() },
@@ -192,11 +253,15 @@ export class TreeField extends T.Group {
     groundLight: { value: new T.Vector3() },
   };
   private readonly lastPosition = new T.Vector3(Infinity, 0, 0);
-  private readonly lastForward = new T.Vector3();
-  private readonly forward = new T.Vector3();
+  private readonly lastTurn = new T.Quaternion();
+  private readonly eye = new T.Vector3();
+  private readonly turn = new T.Quaternion();
+  private readonly scaling = new T.Vector3();
   private readonly frustum = new T.Frustum();
   private readonly viewProjection = new T.Matrix4();
   private lastZoom = 0;
+  private lastWide = 0;
+  private lastTall = 0;
   private lastCamera: T.Camera | null = null;
   private sun: T.DirectionalLight | null = null;
   private sky: T.HemisphereLight | null = null;
@@ -232,14 +297,15 @@ export class TreeField extends T.Group {
     };
     depth.customProgramCacheKey = () => "tree-field-depth";
     for (const kind of this.buckets.kinds) {
-      const row: { mesh: T.Mesh; geometry: T.InstancedBufferGeometry; buffer: T.InstancedInterleavedBuffer }[] = [];
-      for (let level = 0; level < levels[kind]; level++) {
+      this.buckets.draws.get(kind)!.forEach((draw, level) => {
         const source = models.get(`${kind}_${level}`)!;
         const geometry = new T.InstancedBufferGeometry();
         geometry.setIndex(source.index);
         for (const name of ["position", "normal", "color"]) geometry.setAttribute(name, source.getAttribute(name));
-        const buffer = new T.InstancedInterleavedBuffer(this.buckets.buffers.get(kind)![level], TREE_STRIDE);
+        const buffer = new T.InstancedInterleavedBuffer(draw.buffer, TREE_STRIDE);
         buffer.setUsage(T.DynamicDrawUsage);
+        // Until the renderer really uploads, which it skips while the trees are hidden, changes add up.
+        buffer.onUpload(() => draw.uploaded());
         geometry.setAttribute("placeA", new T.InterleavedBufferAttribute(buffer, 4, 0));
         geometry.setAttribute("placeB", new T.InterleavedBufferAttribute(buffer, 4, 4));
         geometry.instanceCount = 0;
@@ -249,9 +315,8 @@ export class TreeField extends T.Group {
         mesh.castShadow = level < (CASTS_SHADOW[kind] ?? 0);
         mesh.customDepthMaterial = depth;
         this.add(mesh);
-        row.push({ mesh, geometry, buffer });
-      }
-      this.draws.set(kind, row);
+        this.draws.push({ draw, mesh, geometry, buffer });
+      });
     }
     // This must run before the renderer gathers its draw list. That is when it uploads buffers
     // and reads visibility, so anything later would draw a frame of stale trees.
@@ -265,33 +330,35 @@ export class TreeField extends T.Group {
 
   private prepare(scene: T.Object3D, camera: T.Camera) {
     this.updateLights(scene);
-    camera.getWorldDirection(this.forward);
+    // The renderer has just brought the camera's matrices up to date.
+    camera.matrixWorld.decompose(this.eye, this.turn, this.scaling);
     const zoom = (camera as T.PerspectiveCamera).zoom ?? 1;
-    const position = camera.getWorldPosition(TreeField.position);
+    const wide = camera.projectionMatrix.elements[0], tall = camera.projectionMatrix.elements[5];
     if (
       camera === this.lastCamera &&
       zoom === this.lastZoom &&
-      position.distanceToSquared(this.lastPosition) < REFRESH_DISTANCE * REFRESH_DISTANCE &&
-      this.forward.dot(this.lastForward) > REFRESH_TURN
+      Math.abs(wide / this.lastWide - 1) < REFRESH_WIDTH &&
+      Math.abs(tall / this.lastTall - 1) < REFRESH_WIDTH &&
+      this.eye.distanceToSquared(this.lastPosition) < REFRESH_DISTANCE * REFRESH_DISTANCE &&
+      Math.abs(this.turn.dot(this.lastTurn)) > REFRESH_TURN
     )
       return;
     this.lastCamera = camera;
     this.lastZoom = zoom;
-    this.lastPosition.copy(position);
-    this.lastForward.copy(this.forward);
+    this.lastWide = wide;
+    this.lastTall = tall;
+    this.lastPosition.copy(this.eye);
+    this.lastTurn.copy(this.turn);
     this.frustum.setFromProjectionMatrix(this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    this.buckets.fill(position, this.frustum, zoom);
-    for (const [kind, row] of this.draws) {
-      const counts = this.buckets.counts.get(kind)!;
-      row.forEach(({ mesh, geometry, buffer }, level) => {
-        const count = counts[level];
-        geometry.instanceCount = count;
-        mesh.visible = count > 0;
-        if (!count) return;
-        buffer.clearUpdateRanges();
-        buffer.addUpdateRange(0, count * TREE_STRIDE);
-        buffer.needsUpdate = true;
-      });
+    this.buckets.fill(this.eye, this.frustum, zoom);
+    for (const { draw, mesh, geometry, buffer } of this.draws) {
+      geometry.instanceCount = draw.count;
+      mesh.visible = draw.count > 0;
+      const end = Math.min(draw.changedTo, draw.count);
+      if (draw.changedFrom >= end) continue;
+      buffer.clearUpdateRanges();
+      buffer.addUpdateRange(draw.changedFrom * TREE_STRIDE, (end - draw.changedFrom) * TREE_STRIDE);
+      buffer.needsUpdate = true;
     }
   }
 
@@ -314,8 +381,6 @@ export class TreeField extends T.Group {
       groundLight.value.set(this.sky.groundColor.r * i, this.sky.groundColor.g * i, this.sky.groundColor.b * i);
     }
   }
-
-  private static position = new T.Vector3();
 
   /** Trees drawn in the last refresh, per kind and level, for checks and tuning. */
   get drawn() {

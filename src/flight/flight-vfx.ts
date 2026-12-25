@@ -324,8 +324,10 @@ export class FlightVfx {
   /** @param coarse true on every second tick, for the layers that emit at 30 Hz. */
   private emitWake(time: number, i: VfxInput, coarse: boolean) {
     const datum = datums[i.id];
+    // A centreline nozzle has no mirrored partner. Wingtip trails stay paired.
+    const engines = i.id === "finch" || datum.exhaust[0] === 0 ? [1] : [-1, 1];
     if (coarse && i.damage > 0.25) {
-      for (const side of i.id === "finch" ? [1] : [-1, 1]) {
+      for (const side of engines) {
         this.point.fromArray(datum.exhaust);
         this.point.x *= side;
         this.point.applyQuaternion(i.rotation).add(i.position);
@@ -356,7 +358,7 @@ export class FlightVfx {
     for (const layer of trailLayers) {
       const strength = strengths[layer.kind];
       if (strength <= 0.02 || (layer.hz === 30 && !coarse)) continue;
-      for (const side of [-1, 1]) {
+      for (const side of layer.source === "exhaust" ? engines : [-1, 1]) {
         this.point.fromArray(datum[layer.source]);
         if (i.id === "tomcat" && layer.source === "wing") sweepStation(this.point, i.sweep ?? 0);
         this.point.x *= side;

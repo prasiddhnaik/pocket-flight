@@ -6,6 +6,7 @@ import type { FinchVariant } from "../../aircraft/finch/attack";
 import { aircraftChoice, choiceName } from "../../app/flight-ui";
 import { CombatSimulation, moveOrbit, type Ordnance } from "./simulation";
 import { rangeTargets } from "./range";
+import { interceptors } from "./stormwatch";
 import { stores } from "./loadout";
 import { CombatVisuals, type Blast } from "./visuals";
 import type { BlastSurface } from "./explosions";
@@ -21,6 +22,8 @@ export type CombatFrame = {
   stores: number[];
   /** Rounds in flight: id, 0 rocket or 1 missile, position, velocity. */
   rounds: number[][];
+  /** Stormwatch slots: position, velocity and bank. Old tapes use range orbits. */
+  tracks?: number[][];
   /** Blasts since the previous frame: position, surface, size. */
   blasts: number[][];
   /** Visual variation for a burst since the last frame. Absent on old tapes. */
@@ -45,12 +48,14 @@ const decodeBlast = ([x, y, z, surface, size]: number[]): Blast => ({
   size,
 });
 
-export function captureCombat(simulation: CombatSimulation, blasts: number[][]): CombatFrame {
+export function captureCombat(simulation: CombatSimulation, blasts: number[][], stormwatch = false): CombatFrame {
   return {
+    ...(stormwatch && { tracks: simulation.targets.map(t =>
+      [...t.position.toArray(), ...t.velocity!.toArray(), t.bank ?? 0].map(metres)) }),
     clock: metres(simulation.clock),
     down: simulation.targets.filter((target) => target.health <= 0).map((target) => target.id),
     stores: simulation.stations.map((station) => station.remaining),
-    rounds: simulation.projectiles.map((round) => [
+    rounds: simulation.visibleRounds.map((round) => [
       round.id,
       round.kind === "rocket" ? 0 : 1,
       metres(round.position.x), metres(round.position.y), metres(round.position.z),
@@ -83,10 +88,12 @@ export class ReplayCombat {
     height: (x: number, z: number) => number,
     water: (x: number, z: number) => boolean,
     private readonly onBlast?: (point: Vector3) => void,
+    stormwatch = false,
   ) {
     const configuration = combatAircraft(id, aircraft);
     if (!configuration) throw new Error(`${id} has no combat configuration.`);
-    this.simulation = new CombatSimulation(configuration.hardpoints, configuration.loadout, rangeTargets(height));
+    this.simulation = new CombatSimulation(configuration.hardpoints, configuration.loadout,
+      stormwatch ? interceptors() : rangeTargets(height));
     this.visuals = new CombatVisuals(this.simulation, aircraft, water, configuration.keepStores);
     if (id === "tomcat") this.anchor = aircraft.getObjectByName("TomcatCannon");
   }
@@ -104,8 +111,13 @@ export class ReplayCombat {
     const tape = frame.combat;
     const since = time - frame.t;
     const clock = (tape?.clock ?? frame.t) + since;
-    for (const target of this.simulation.targets) {
-      moveOrbit(target, clock);
+    for (const [index, target] of this.simulation.targets.entries()) {
+      const track = tape?.tracks?.[index];
+      if (track && target.velocity) {
+        target.velocity.fromArray(track, 3);
+        target.position.fromArray(track).addScaledVector(target.velocity, since);
+        target.bank = track[6];
+      } else moveOrbit(target, clock);
       target.health = tape?.down.includes(target.id) ? 0 : (target.maxHealth ?? 3);
     }
     this.simulation.stations.forEach((station, i) => {

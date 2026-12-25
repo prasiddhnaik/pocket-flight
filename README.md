@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/readme/banner.svg" alt="Pocket Flight: fly Palm Bay, inspect the aircraft, and turn a replay into a film." width="100%"></h1>
 
-Pocket Flight is a browser flight game with seven aircraft, missions, free flight, a glass instrument HUD, adaptive audio, and Scene Studio. A separate private wind-tunnel app uses the shared aircraft and flight models for experiments and inspection.
+Pocket Flight is a browser flight game with eight aircraft, missions, free flight, a glass instrument HUD, adaptive audio, and Scene Studio. A separate private wind-tunnel app uses the shared aircraft and flight models for experiments and inspection.
 
 **TypeScript · React · Three.js · Vite · Bun**
 
@@ -17,7 +17,9 @@ bun install
 bun run dev
 ```
 
-Open the local URL printed by Vite. Choose an aircraft, then **First light** for a runway departure or **Free flight** to explore. Hold **Shift** for power; gently hold **↓ / S** to raise the nose at the rotation speed shown in the HUD. To land, close the throttle with **Ctrl**: the gear and flaps come down and the HUD shows your approach speed. Jets can hold **B** to slow down faster. The controls panel gives aircraft-specific guidance. Flight assistance can be changed in Settings.
+Open the local URL printed by Vite. Choose **First light** for a runway departure, **Final approach** to practice landing, or **Free flight** to explore. Hold **Shift** for power and gently hold **↓ / S** to raise the nose at the rotation speed shown in the HUD. With flight assist on, hold a bank input to turn and release it to level the wings. Hold **X** for smaller keyboard corrections.
+
+On final, aim for two white lights and two red. More white means high, more red means low. The green circle shows your direction of travel over the ground, which can differ from where the nose points in a crosswind. **AGL** measures height above the ground and **MSL** measures altitude above sea level. Ease the nose up at the flare cue, close the throttle with **Ctrl** and hold **B** after touchdown. Automatic gear and flaps and flight assistance can be changed independently in Settings. In **Quiet skies**, use the glide speed shown for your aircraft, then slow for landing.
 
 The game requires a browser with WebGL. Runtime assets are already under `public/`; ordinary development does not require Blender, Python, API keys, or an application server beyond Vite.
 
@@ -26,9 +28,11 @@ The game requires a browser with WebGL. Runtime assets are already under `public
 | Experience                          | Local route                                             |
 | ----------------------------------- | ------------------------------------------------------- |
 | Game, HUD, replay, and Scene Studio | `/` — open Studio from the game UI                      |
+| Stormwatch | Select **Air combat**, choose a fighter and launch. Clear six drones in three minutes over Anvil Key. This mission uses assisted arcade handling and starts airborne. Steer with **WASD** or arrows. Hold **Space** to pursue, **B** to tighten a turn or **Shift** to accelerate. **T** cycles targets. Hold **J** for cannon fire, press **K** for a rocket or **L** to launch a locked missile. Empty missile rails reload in six seconds. Press **V** on a missile warning to release flares, then allow eight seconds to recharge. Chain kills within ten seconds for extra points. Clear a wave without pursuing with **Space** for 400 extra points. Osprey can decoy a long shot once. **C** switches between chase and cockpit. |
+| Tern 27 fighter | Open `/?aircraft=tern` and select **Weapons sandbox** for a USS Nimitz launch. The mission picker also offers the Anvil Key runway. Hold **Shift** to launch. Use **J** for the gun, **K** for a Sable training rocket and **L** for a Rime missile after a drone lock. Each wing carries one of each. Stop on a runway to rearm. **C** cycles the cockpit and wing views. Hold **Z** in the cockpit for the instruments. |
 | Tern 27 airshow | Open `/?aircraft=tern` and choose **Fly the debut**. Use **Space** for the highlighted action, **C** to cycle views, **Z** for the instruments, **G** for gear and **T** for smoke. Fly through the six rings with the normal steering keys or engage **Line assist**. Manual steering cancels the assist. In Kite display, **L** runs one staged pass and **V** runs all remaining passes. **R** retries the current act. **Esc** pauses and offers six practice starts. **Watch debut** plays the original film separately. |
 | F-14A Tomcat | `/?aircraft=tomcat` starts in the pilot seat for land departures and free flight. Select **Weapons sandbox** to start aboard USS Nimitz off Anvil Key. Hold **Shift** to bring the engines up to launch power. Release **B** or **Space** if holding the brakes. The catapult releases automatically. Flight assist raises the nose at the bow. For manual flight, ease back with **↓** or **S** when the HUD prompts you. The mission picker also offers the Anvil Key runway under **Weapons sandbox**. Its on-screen controls show the keyboard shortcuts and remaining rounds. The carrier starts in chase view. Press **C** for the cockpit and **C** again for a low landing view. Select **Carrier landing** to practice with the gear and hook down. In normal flight, press **H** or tap **HOOK** to lower the Tomcat’s tailhook. Cross the wires on the angled deck from the stern. A catch idles the throttle and brakes the jet. Press **H** again once stopped to release the wire. Hold Z to zoom. In `/aircraft.html?aircraft=tomcat&view=gear`, switch between Clean and Landing to cycle the gear. Orbit or use Overview to inspect wing sweep. In **Cannon**, use **Hold to spin** to preview the animation on the jet or check **Isolate cannon** to orbit the model on its own. Select **Rocket pods** for a close-up of the sandbox pods. |
-| Fleet aircraft viewer | `/aircraft.html?aircraft=f15c` — inspect all seven aircraft and their moving systems |
+| Fleet aircraft viewer | `/aircraft.html?aircraft=f15c` — inspect all eight aircraft and their moving systems |
 | Finch U-2 viewer                    | `/hangar.html`                                          |
 | Aurelia S32 viewer                  | `/civilian.html`                                        |
 | Aurelia Phenom-based reconstruction | `/aurelia-reference.html` — enlarged airframe, original-size fittings, mechanisms, animated cockpit and cabin inspection |
@@ -48,6 +52,8 @@ The Aurelia reference cockpit accepts typed flight and map snapshots. See [Avion
 | ---------------------------- | ------------------------------------ |
 | Raise / lower nose           | **↓ / S** and **↑ / W**              |
 | Bank left / right            | **← / A** and **→ / D**              |
+| Fine keyboard control        | Hold **X** for ¼ pitch, bank, rudder and trim inputs |
+| Manual elevator trim         | **[** and **]** with flight assist off |
 | Rudder                       | **Q / E**                            |
 | Increase / decrease throttle | **Shift / Ctrl**, or the HUD slider  |
 | Speed brake (jets), wheel brakes | Hold **B** or **Space**          |
@@ -137,7 +143,7 @@ Each aircraft has its own folder under `src/aircraft/`. Start there when changin
 | [Aurelia](src/aircraft/aurelia/) | Design and mass budget, systems, landing gear, motion, and effects; the flown Phenom 300E-based airframe's tires, hinges and screens in `flight-model.ts` and `flight-displays.ts`; the in-flight cockpit's Citation CJ4-specification avionics in `pro-line.ts` and `pro-line-displays.ts` |
 | [F-14A Tomcat](src/aircraft/tomcat/) | Tandem cockpit, variable wing sweep, undercarriage, engine effects and island flight profile. The [flight asset](public/assets/tomcat-205.glb) includes the instrument pivots and gear rig. To rebuild the flight asset from the local authoring file `assets/f14a/Tomcat-205.glb`, run `node scripts/build-tomcat.mjs`. The separate wind tunnel covers fixed planforms. |
 | [Stormbird](src/aircraft/stormbird/) | Design and mass budget, systems, landing gear, configuration, measured geometry, contacts, kinematics, and mechanisms |
-| [Tern 27](src/aircraft/tern/) | Animated model bindings, wheel motion, contacts, instrument readout and timed effects. The jet uses Peregrine-based handling. |
+| [Tern 27](src/aircraft/tern/) | Animated model bindings, wheel motion, contacts, instrument readout and timed effects. The jet uses Peregrine-based handling. The sandbox uses the four wing mounts, while free flight retains the staged L and V animations. |
 
 For a jet with its own flight model, follow the existing `design.ts`, `systems.ts`, and `landing-gear.ts` pattern. The design file groups that aircraft's component mass budget, geometry, aerodynamic coefficients, and propulsion data. Keep aircraft-specific parts in the jet's folder.
 
@@ -234,7 +240,7 @@ The site is hosted on Vercel (project `pocket-flight`). `main` goes to productio
 | --- | --- |
 | Build, with the repository and documentation link checks | `bun run repo:check && bun run build` |
 | Tests, including the flight physics | `bun run test` |
-| Pilot fit in all seven aircraft variants | `bun run fit all --strict` |
+| Pilot fit in all eight aircraft variants | `bun run fit all --strict` |
 | Startup and a 20 s flight in each aircraft (serve the build first: `bunx vite preview --host 127.0.0.1 --port 4173`) | `bun run e2e` |
 
 On GitHub the startup and flight check saves screenshots of each aircraft as run artifacts.

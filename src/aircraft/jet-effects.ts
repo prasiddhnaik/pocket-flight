@@ -147,7 +147,7 @@ export class JetMotion {
   touchdownAge = 10;
   /** Seconds since the burner lit. Saved with the other values, so replays show the flash. */
   lightOffAge = 10;
-  update(dt: number, i: JetInput) {
+  update(dt: number, i: JetInput, engineResponse?: number) {
     if (dt <= 0) return;
     this.time += dt;
     this.touchdownAge += dt;
@@ -159,7 +159,7 @@ export class JetMotion {
     this.rpm = i.powerResolved ? clamp(i.throttle, 0, 1) : approach(
       this.rpm,
       clamp(i.throttle, 0, 1),
-      i.throttle > this.rpm ? 0.85 : 0.55,
+      engineResponse ?? (i.throttle > this.rpm ? 0.85 : 0.55),
     );
     this.burner = approach(
       this.burner,

@@ -11,6 +11,37 @@ import {
   acts,
 } from "../src/flight/airshow/routine";
 import { frame } from "../src/flight/airshow/camera";
+import { cloneAirshowJet } from "../src/flight/airshow/scene";
+import { TernCrew } from "../src/aircraft/tern/crew";
+import { loadGeometryOnly } from "../scripts/geometry-loader";
+
+test("the airshow has one animated pilot outside and none in the cockpit after fitting an outfit", async () => {
+  const [{ scene: root }, { scene: model }] = await Promise.all([
+    loadGeometryOnly(new URL("../public/assets/tern-27.glb", import.meta.url)),
+    loadGeometryOnly(new URL("../public/assets/pilot/fighter-pilot.glb", import.meta.url)),
+  ]);
+  const own = root.getObjectsByProperty("name", "Crew_mesh");
+  expect(own.length).toBeGreaterThan(0);
+  const crew = new TernCrew(root, own);
+  try {
+    crew.seat(model);
+    const player = crew.pilotSkeleton!.root;
+    const { jet, showCrew } = cloneAirshowJet(root, player);
+    const pilots = jet.getObjectsByProperty("name", "Crew_mesh");
+    expect(pilots.length).toBe(own.length);
+    jet.traverse((node) => {
+      if (node instanceof T.SkinnedMesh) expect(node.name).not.toMatch(/^Pilot_/);
+    });
+    for (const outside of [true, false, true]) {
+      showCrew(outside);
+      expect(pilots.every((node) => node.visible === outside)).toBeTrue();
+    }
+    expect(player.parent === root).toBeTrue();
+    expect(root.getObjectById(player.id) === player).toBeTrue();
+  } finally {
+    crew.dispose();
+  }
+});
 
 function fly(r: Routine, seconds: number) {
   for (let i = 0; i < Math.round(seconds * 90); i++) r.step(1 / 90);

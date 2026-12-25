@@ -68,7 +68,7 @@ export function flightPlan(s: CockpitState) {
   const groundKnots = (s.groundSpeed ?? s.speed) * KNOTS;
   return {
     active: target !== null,
-    name: (named ? named.name : target ? "NEXT WPT" : fields[0].name).toUpperCase(),
+    name: (target?.name ?? named?.name ?? (target ? "NEXT WPT" : fields[0].name)).toUpperCase(),
     bearingDeg: wrap360(Math.atan2(dx, -dz) * DEG),
     distanceNm,
     // Seconds to the point at this ground speed; null while standing still.

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { flightProfiles } from "../../flight/flight-profiles";
 import { aircraftSky } from "../aircraft-finish";
 import {
   JetMotion,
@@ -8,7 +9,8 @@ import {
 } from "../jet-effects";
 
 import { ternWheels } from "./wheels";
-import { readout, type FlightReadout } from "./readout";
+import type { CockpitState } from "../cockpit-state";
+import { fighterReadout } from "./readout";
 import shots from "./shots.json";
 import { TernCrew } from "./crew";
 import { order, sequence, type TernCues } from "./cues";
@@ -16,11 +18,12 @@ import { order, sequence, type TernCues } from "./cues";
 const singleLeadIn = 24 / 30;
 const flapTravel = T.MathUtils.degToRad(22); // The landing setting in the authored clips.
 const flame = { radius: 0.57, length: 6.4, inset: 0.2 };
+const ternMotion = () => new JetMotion(true, [0.88, 1]);
 
 // The art file includes a staged flight on every take. Only mix the model and
 // effects tracks here so the game retains control of the aircraft and camera.
 export class TernEffects {
-  readonly motion = new JetMotion(true);
+  readonly motion = ternMotion();
   readonly gear = new T.Group();
   // Kept beside the model root: the airshow clones the root and draws its own flame.
   readonly exhaust = new T.Group();
@@ -31,7 +34,7 @@ export class TernEffects {
   private readonly gearAction: T.AnimationAction;
   private readonly lights: T.AnimationAction;
   private readonly canopy: T.AnimationAction;
-  private display?: ReturnType<typeof readout>;
+  private display?: ReturnType<typeof fighterReadout>;
   private readonly nodes = new Map<string, T.Object3D>();
   private readonly hinges: ((pose: JetMotion) => void)[] = [];
   private readonly crew: TernCrew;
@@ -60,7 +63,7 @@ export class TernEffects {
         mat.name.includes("Flight readout") &&
         typeof document !== "undefined"
       ) {
-        this.display = readout();
+        this.display = fighterReadout();
         this.display.material.name = mat.name;
         node.material = this.display.material;
         node.renderOrder = 4;
@@ -131,6 +134,10 @@ export class TernEffects {
         (n) => n.userData.asset_id === id,
       );
       if (!model) throw new Error(`Missing Tern model ${id}`);
+      // The sandbox uses these same four pivots. The display clips remain
+      // independent so the airshow can still fly its authored sequence.
+      model.userData.weaponStore = true;
+      model.userData.storeLoad = id.startsWith("SBL-") ? "sable" : "air-to-air";
       this.clips.set(
         id,
         bind("Fire " + id, (key) => key.includes(id)),
@@ -189,6 +196,9 @@ export class TernEffects {
       flameEmission: 1,
       flameTint: [1, 1.25, 2.4],
     });
+    // The far face sits inside the nozzle. Testing depth there cuts a ring
+    // out of the flame wherever it passes in front of the metal lip.
+    plume.material.side = T.FrontSide;
     const light = new T.PointLight("#ff792f", 0, 9, 2);
     light.position.z = flame.inset + 0.5;
     this.exhaust.name = "Tern exhaust";
@@ -218,7 +228,7 @@ export class TernEffects {
   }
 
   reset(airborne = false) {
-    Object.assign(this.motion, new JetMotion(true), {
+    Object.assign(this.motion, ternMotion(), {
       gear: airborne ? 0 : 1,
       canopy: airborne ? 0 : 1,
     });
@@ -229,7 +239,7 @@ export class TernEffects {
 
   get pilotSkeleton() { return this.crew.pilotSkeleton; }
 
-  cockpit(inside: boolean, data?: FlightReadout) {
+  cockpit(inside: boolean, data?: CockpitState) {
     this.crew.show(inside);
     if (inside && data) this.display?.update(data);
   }
@@ -303,7 +313,9 @@ export class TernEffects {
   }
 
   update(dt: number, input: JetInput) {
-    this.motion.update(dt, input);
+    // Standalone throttle commands use the same spool rate as flight.
+    // In flight the engine power is already resolved by physics.
+    this.motion.update(dt, input, flightProfiles.tern.engineResponse);
     // Menus and replay seeks have no elapsed timestep.
     if (dt === 0 && input.gearPosition !== undefined)
       this.motion.gear = T.MathUtils.clamp(input.gearPosition, 0, 1);

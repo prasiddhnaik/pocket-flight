@@ -405,3 +405,8 @@ describe("the flight deck model", () => {
     for (const screen of screens.filter((s) => /pfd|mfd/.test(s.kind))) expect(screen.height / screen.width).toBeCloseTo(1.25, 6);
   });
 });
+
+test("a named touchdown point keeps its field name even away from the runway center", () => {
+  const target = { x: palmBay.x, z: palmBay.z + 145, name: palmBay.name };
+  expect(flightPlan({ ...cruise, target }).name).toBe("PALM BAY");
+});

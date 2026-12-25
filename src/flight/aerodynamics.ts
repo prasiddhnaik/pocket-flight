@@ -367,6 +367,7 @@ export function aircraftAerodynamics(
     negativeStall,
     separation,
     liftSlope,
+    pitchMomentPerRate: qS * c * pitchDamping * c * rateScale,
     controlEffectiveness,
     stalled: Math.abs(alpha - attached) > 1e-8,
     staticMargin: (design.neutralPointZ - cg.z) / c,

@@ -261,6 +261,7 @@ export class ReplayPreview {
         (x, z) => Math.max(0, groundHeight(x, z)),
         (x, z) => groundAt(x, z).water,
         (point) => this.audio.blast(point.distanceTo(this.camera.position)),
+        !!replay.frames[0]?.combat?.tracks,
       );
       this.scene.add(playback.visuals.group);
       this.combat = { replay: replay.id, playback };

@@ -72,3 +72,59 @@ test("Stormbird takes off with its deployed gear and new engine response", () =>
   expect(p.grounded).toBe(false);
   expect(p.health).toBe(100);
 });
+
+for (const id of ids) {
+  test(`${id}: holding a bank turns without rolling over and release levels the wings`, () => {
+    for (const side of [-1, 1]) {
+      const p = airborne(id);
+      p.beginnerAssist = true;
+      p.position.set(0, 800, 2000);
+      p.windOverride = p.wind.set(0, 0, 0).clone();
+      p.initializeAirStart(Math.max(p.design.trimSpeed, p.stallSpeed * 1.7));
+      let bank = 0, slip = 0, loss = 0, stalled = false;
+      for (let n = 0; n < 600; n++) {
+        p.step(1 / 60, { ...neutral, roll: n < 240 ? side : 0 });
+        bank = Math.max(bank, Math.abs(p.roll));
+        slip = Math.max(slip, Math.abs(p.aerodynamics!.beta));
+        loss = Math.max(loss, 800 - p.position.y);
+        stalled ||= p.stall;
+        if (n === 239) {
+          expect(-side * p.roll).toBeGreaterThan(0.7);
+          expect(side * p.velocity.x).toBeGreaterThan(12);
+        }
+      }
+      expect(bank).toBeLessThan(Math.PI / 3);
+      expect(slip).toBeLessThan(0.05);
+      expect(stalled).toBe(false);
+      expect(loss).toBeLessThan(12);
+      expect(Math.abs(p.roll)).toBeLessThan(0.025);
+    }
+  });
+}
+
+for (const id of ids) {
+  test(`${id}: sustained assisted pitch avoids a vertical dive and eases out under the ceiling`, () => {
+    for (const pitch of [-1, 1]) {
+      const p = airborne(id);
+      p.beginnerAssist = true;
+      p.position.set(-400, pitch === 1 ? 1680 : 1250, 1900);
+      p.windOverride = p.wind.set(0, 0, 0).clone();
+      p.initializeAirStart(Math.max(p.design.trimSpeed, p.stallSpeed * 1.9));
+      let peak = 0, steepest = 0, stalled = false;
+      for (let n = 0; n < 600; n++) {
+        const before = p.velocity.y;
+        p.step(1 / 60, { ...neutral, pitch, throttle: pitch === 1 ? 1 : 0 });
+        peak = Math.max(peak, Math.abs(p.velocity.y - before) * 60);
+        steepest = Math.min(steepest, p.pitch);
+        stalled ||= p.stall;
+      }
+      expect(stalled).toBe(false);
+      expect(steepest).toBeGreaterThan(-0.65);
+      expect(peak).toBeLessThan(50);
+      if (pitch > 0) {
+        expect(p.position.y).toBeGreaterThan(1750);
+        expect(p.position.y).toBeLessThanOrEqual(1800);
+      } else expect(p.position.y).toBeLessThan(1050);
+    }
+  });
+}

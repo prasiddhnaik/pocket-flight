@@ -1,4 +1,5 @@
 import * as T from "three";
+import { interceptorModel } from "./interceptor-model";
 import { rangeTargetModel } from "../../world/range-scenery";
 import { Explosions, type BlastSurface } from "./explosions";
 import { stores } from "./loadout";
@@ -12,6 +13,7 @@ export class CombatVisuals {
   readonly group = new T.Group();
   readonly mounted = new T.Group();
   private targetVisuals: TargetVisual[] = [];
+  private interceptor?: ReturnType<typeof interceptorModel>;
   private explosions = new Explosions();
   private burnTime = 0;
   private trailTime = 0;
@@ -72,7 +74,21 @@ export class CombatVisuals {
       group.name = `Combat_store_${station.hardpoint.id}`;
       group.position.fromArray(this.mountPoint(station.hardpoint.id, station.hardpoint.position));
       if (keepStores.includes(station.store)) return group;
-      if (stores[station.store].kind === "rocket") {
+      const model = this.hidden.find(
+        ({ node }) => node.name === station.hardpoint.id && node.userData.storeLoad === station.store,
+      )?.node;
+      if (model) {
+        // Tern pivots have one body and separate animated FX children. Share
+        // only the body artwork and preserve its full aircraft-local transform.
+        const body = model instanceof T.Mesh ? model : model.children.find((part) => part instanceof T.Mesh);
+        if (!body) throw new Error(`Missing store body on ${model.name}`);
+        const display = new T.Mesh(body.geometry, body.material);
+        const local = aircraft.matrixWorld.clone().invert().multiply(body.matrixWorld);
+        local.decompose(display.position, display.quaternion, display.scale);
+        display.position.sub(group.position);
+        display.castShadow = display.receiveShadow = true;
+        group.add(display);
+      } else if (stores[station.store].kind === "rocket") {
         const alternate = aircraft.getObjectByName("Pod_" + station.hardpoint.id);
         if (alternate) {
           const pod = alternate.clone();
@@ -87,19 +103,7 @@ export class CombatVisuals {
           pod.rotation.x = Math.PI / 2;
           group.add(pod);
         }
-      } else {
-        // Reuse a matching model without moving the original. Live flight and
-        // replay can both own a mount, each with independent visibility.
-        const model = this.hidden.find(
-          ({ node }) => node.name === station.hardpoint.id && node.userData.storeLoad === station.store,
-        )?.node;
-        if (model instanceof T.Mesh) {
-          const display = new T.Mesh(model.geometry, model.material);
-          display.scale.copy(model.scale);
-          display.castShadow = display.receiveShadow = true;
-          group.add(display);
-        } else group.add(this.weapon(false));
-      }
+      } else group.add(this.weapon(false));
       this.mounted.add(group);
       return group;
     });
@@ -117,7 +121,9 @@ export class CombatVisuals {
     return point;
   }
   private targetVisual(target: CombatTarget): TargetVisual {
-    const model = rangeTargetModel(target.model);
+    const model = target.model === "interceptor"
+      ? (this.interceptor ??= interceptorModel())
+      : rangeTargetModel(target.model);
     const live = model
       ? model.clone(true)
       : new T.Mesh(
@@ -172,16 +178,27 @@ export class CombatVisuals {
   }
   /** @param viewScale pixels per metre at one metre from the camera. */
   update(dt: number, impacts: readonly CombatImpact[], viewScale = 600) {
+    this.trailTime -= dt;
+    const trailing = this.trailTime <= 0;
+    if (trailing) this.trailTime = 0.03;
     this.burnTime -= dt;
     const burning = this.burnTime <= 0;
     if (burning) this.burnTime = 0.22;
     for (const { target, live, wreck } of this.targetVisuals) {
       const alive = target.health > 0;
       live.visible = alive;
-      if (target.orbit && target.velocity) {
+      if (target.velocity) {
         live.position.copy(target.position);
         // Nose along the circuit, banked into the turn.
-        live.rotation.set(0, Math.atan2(-target.velocity.x, -target.velocity.z), target.orbit.direction * 0.3, "YXZ");
+        const v = target.velocity;
+        live.rotation.set(Math.atan2(v.y, Math.hypot(v.x, v.z)), Math.atan2(-v.x, -v.z),
+          target.bank ?? (target.orbit?.direction ?? 0) * 0.3, "YXZ");
+        if (alive && dt > 0 && target.model === "interceptor" && Math.abs(live.rotation.z) > 0.55) {
+          for (const x of [-9.5, 9.5]) {
+            const tip = new T.Vector3(x, 0.5, 6).applyQuaternion(live.quaternion).add(live.position);
+            this.explosions.vapour(tip, v, dt);
+          }
+        }
       }
       if (wreck) wreck.visible = !alive;
       if (wreck && !alive && burning) this.explosions.burn(wreck.position.clone().setY(wreck.position.y + 2));
@@ -191,19 +208,21 @@ export class CombatVisuals {
       this.podFills.get(index)?.forEach((fill, i) => {
         fill.visible = i < station.remaining;
       });
-      mesh.visible =
-        station.remaining > 0 || stores[station.store].kind === "rocket";
+      const store = stores[station.store];
+      mesh.visible = station.remaining > 0 || (store.kind === "rocket" && store.rounds > 1);
     });
+    const visible = this.simulation.visibleRounds;
     for (const [id, mesh] of this.rounds) {
-      if (!this.simulation.projectiles.some((round) => round.id === id)) {
+      if (!visible.some((round) => round.id === id)) {
         this.group.remove(mesh);
         this.rounds.delete(id);
       }
     }
-    this.trailTime -= dt;
-    const trailing = this.trailTime <= 0;
-    if (trailing) this.trailTime = 0.03;
-    for (const round of this.simulation.projectiles) {
+    for (const round of visible) {
+      if (round.id < -1) {
+        if (trailing) this.explosions.flare(round.position);
+        continue;
+      }
       if (trailing) this.explosions.trail(round.position, round.kind === "missile");
       let mesh = this.rounds.get(round.id);
       if (!mesh) {
@@ -272,6 +291,8 @@ export class CombatVisuals {
       this.char,
     ])
       material.dispose();
+    this.interceptor?.geometry.dispose();
+    this.interceptor?.material.dispose();
     this.explosions.dispose();
   }
 }

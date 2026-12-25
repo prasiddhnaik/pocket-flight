@@ -36,9 +36,9 @@ export const PALM_BAY_AIRFIELD: Landmark[] = [
 ];
 /** World positions. The church and store face the cottages to their west. */
 export const PALM_BAY_VILLAGE: Landmark[] = [
-  { asset: "village-church", x: -268, z: 520, reach: 11, height: 12, circles: [[-268, 520, 9]] },
-  { asset: "village-store", x: -277, z: 563, reach: 8, height: 6.5, circles: [[-277, 563, 7]] },
-  { asset: "village-water-tower", x: -276, z: 606, reach: 3.5, height: 16, circles: [[-276, 606, 3.5]] },
+  { asset: "village-church", x: -286, z: 534, reach: 11, height: 12, circles: [[-286, 534, 9]] },
+  { asset: "village-store", x: -284, z: 563, reach: 8, height: 6.5, circles: [[-284, 563, 7]] },
+  { asset: "village-water-tower", x: -283, z: 606, reach: 3.5, height: 16, circles: [[-283, 606, 3.5]] },
 ];
 /** Pier centres: each runs 37.5 m north onto the sand and 37.5 m south over the water. */
 export const MARINA_PIERS: [number, number][] = [[-465, 640], [-485, 635], [-505, 627]];

@@ -44,6 +44,30 @@ export function hudScale(height: number, hud: HudGeometry = F15C_HUD) {
   return (Math.tan(1 / DEG) * hud.distance * height) / hud.height;
 }
 
+/** The boresight's height on the canvas: level with the pilot's eye. */
+const boresight = (height: number, hud: HudGeometry) => height / 2 - (hud.eyeAbove / hud.height) * height;
+/** Room for the flight path marker inside the edge of the glass, in pixels. */
+const PATH_MARGIN = 60;
+const estimatedPathY = (height: number, s: CockpitState, hud: HudGeometry) =>
+  T.MathUtils.clamp(boresight(height, hud) + s.aoa * hudScale(height, hud), PATH_MARGIN, height - PATH_MARGIN);
+
+/**
+ * Where the flight path marker sits on the glass, or null when there is no forward direction to show.
+ * A direction off the glass is held at the edge on its line from the boresight, and marked limited.
+ */
+export function hudFlightPath(width: number, height: number, s: CockpitState, hud: HudGeometry = F15C_HUD) {
+  const cx = width / 2;
+  const v = s.bodyVelocity;
+  // Demos and replays without a velocity keep the angle-of-attack estimate.
+  if (!v) return { x: cx, y: estimatedPathY(height, s, hud), limited: false };
+  if (s.grounded || v.z >= 0 || Math.hypot(v.x, v.y, v.z) < 1) return null;
+  const bore = boresight(height, hud);
+  const focal = (hud.distance * height) / hud.height;
+  const ahead = -v.z, right = v.x * focal, down = -v.y * focal;
+  const depth = Math.max(ahead, Math.abs(right) / (cx - PATH_MARGIN), down / (height - PATH_MARGIN - bore), -down / (bore - PATH_MARGIN));
+  return { x: cx + right / depth, y: bore + down / depth, limited: depth > ahead };
+}
+
 export function drawHud(c: Ctx, width: number, height: number, s: CockpitState, hud: HudGeometry = F15C_HUD) {
   c.fillStyle = "#000";
   c.fillRect(0, 0, width, height);
@@ -52,12 +76,15 @@ export function drawHud(c: Ctx, width: number, height: number, s: CockpitState, 
   c.lineCap = "round";
   const scale = hudScale(height, hud);
   const cx = width / 2;
-  const bore = height / 2 - (hud.eyeAbove / hud.height) * height;
+  const bore = boresight(height, hud);
   const knots = s.speed * KNOTS;
   const feet = s.altitude * FEET;
 
-  // Pitch ladder, turned by the bank about the boresight.
+  // Leave the fixed speed, altitude and stores columns clear in a bank.
   c.save();
+  c.beginPath();
+  c.rect(148, 100, width - 296, height - 142);
+  c.clip();
   c.translate(cx, bore);
   c.rotate(s.roll);
   const pitch = s.pitch * DEG;
@@ -80,18 +107,28 @@ export function drawHud(c: Ctx, width: number, height: number, s: CockpitState, 
   }
   c.restore();
 
-  // Waterline, then the flight path marker sitting below it by the angle of attack.
+  // Waterline, then the flight path marker where the aircraft is going over the ground.
   line(c, cx - 26, bore, cx - 10, bore);
   line(c, cx + 10, bore, cx + 26, bore);
   line(c, cx - 10, bore, cx, bore + 8);
   line(c, cx + 10, bore, cx, bore + 8);
-  const pathY = T.MathUtils.clamp(bore + s.aoa * scale, 60, height - 60);
-  c.beginPath();
-  c.arc(cx, pathY, 16, 0, Math.PI * 2);
-  c.stroke();
-  line(c, cx - 44, pathY, cx - 16, pathY);
-  line(c, cx + 16, pathY, cx + 44, pathY);
-  line(c, cx, pathY - 16, cx, pathY - 32);
+  const path = hudFlightPath(width, height, s, hud);
+  if (path) {
+    const { x, y } = path;
+    c.beginPath();
+    c.arc(x, y, 16, 0, Math.PI * 2);
+    c.stroke();
+    line(c, x - 44, y, x - 16, y);
+    line(c, x + 16, y, x + 44, y);
+    line(c, x, y - 16, x, y - 32);
+    // Crossed out while the true direction is off the glass.
+    if (path.limited) {
+      line(c, x - 11, y - 11, x + 11, y + 11);
+      line(c, x - 11, y + 11, x + 11, y - 11);
+    }
+  }
+  // The lock and stall cues keep their place when the marker is hidden.
+  const cueY = T.MathUtils.clamp(path?.y ?? estimatedPathY(height, s, hud), 100, height - 100);
 
   // Heading tape.
   const heading = s.heading * DEG;
@@ -142,9 +179,9 @@ export function drawHud(c: Ctx, width: number, height: number, s: CockpitState, 
     label(c, `GUN ${s.stores.gun}`, width - 18, height - 120, 28, GREEN, "right");
     label(c, `RKT ${s.stores.rockets}`, width - 18, height - 88, 28, GREEN, "right");
     label(c, `AAM ${s.stores.missiles}`, width - 18, height - 56, 28, GREEN, "right");
-    if (s.stores.locked) label(c, "LOCK", cx, pathY + 66, 36, GREEN, "center");
+    if (s.stores.locked) label(c, "LOCK", cx, cueY + 66, 36, GREEN, "center");
   }
-  if (s.stall && Math.sin(s.time * 12) > -0.3) label(c, "STALL", cx, pathY - 72, 48, GREEN, "center");
+  if (s.stall && Math.sin(s.time * 12) > -0.3) label(c, "STALL", cx, cueY - 72, 48, GREEN, "center");
   if (s.engineOut && Math.sin(s.time * 8) > -0.3) label(c, "ENG OUT", cx, height - 70, 34, GREEN, "center");
 }
 

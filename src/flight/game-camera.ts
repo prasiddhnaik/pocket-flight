@@ -65,6 +65,7 @@ export type FlightCameraInput = {
   dragging: boolean;
   reducedMotion?: boolean;
   zoom: boolean;
+  intercept?: boolean;
   time: number;
   dt: number;
 };
@@ -72,6 +73,16 @@ export type FlightCameraInput = {
 /** Cockpit, chase, landing and cinematic views during live flight. */
 export function poseFlightCamera(o: FlightCameraInput) {
   const { camera, aircraft, physics: p, position, quaternion, orbit, dt } = o;
+  if (o.intercept && o.mode === "chase") {
+    // Keep the flight path above the aircraft. A shallow horizon roll communicates
+    // the bank while the pilot can still judge the ground during a tight turn.
+    camera.rotation.set(p.pitch - 0.055, p.yaw, o.reducedMotion ? 0 : p.roll * 0.26, "YXZ");
+    camera.position.set(0, 7.3, 30).multiplyScalar(aircraft.cameraScale)
+      .applyQuaternion(camera.quaternion).add(position);
+    camera.position.y = Math.max(camera.position.y, groundHeight(camera.position.x,camera.position.z) + 3);
+    camera.fov = T.MathUtils.damp(camera.fov, o.zoom ? 35 : 60 + (o.reducedMotion ? 0 : (p.airspeed - 120) * 0.11), 6, dt);
+    return;
+  }
   if (o.mode === "wing" && aircraft.effects instanceof TernEffects) {
     const target = aircraft.effects.wingView(camera, position, quaternion, p.grounded);
     const eye = camera.position;
@@ -88,7 +99,8 @@ export function poseFlightCamera(o: FlightCameraInput) {
     : 0;
   if (o.mode === "cockpit") {
     const tomcat = aircraft.id === "tomcat";
-    if (tomcat && !o.dragging) {
+    const tern = aircraft.id === "tern";
+    if ((tomcat || tern) && !o.dragging) {
       orbit.x = T.MathUtils.damp(orbit.x, 0, 2, dt);
       orbit.y = T.MathUtils.damp(orbit.y, 0, 2, dt);
     }
@@ -96,7 +108,11 @@ export function poseFlightCamera(o: FlightCameraInput) {
     camera.quaternion.copy(quaternion);
     camera.rotateY(orbit.x);
     // Detailed cockpits rest the view a little low so the panel stays in frame.
-    camera.rotateX(-orbit.y - (tomcat || aircraft.id === "tern" ? 0.16 : aircraft.cockpit?.lookDown ?? 0));
+    // Ease onto the centre of the Tern's low instrument glass as Z zooms in.
+    const lookDown = tern
+      ? T.MathUtils.lerp(0.16, Math.atan2(0.183, 0.567), T.MathUtils.smoothstep(82 - camera.fov, 0, 52))
+      : tomcat ? 0.16 : aircraft.cockpit?.lookDown ?? 0;
+    camera.rotateX(-orbit.y - lookDown);
     if (tomcat && !o.reducedMotion) {
       const alpha = p.aerodynamics?.alpha ?? 0;
       const buffet = p.grounded ? 0 : T.MathUtils.smoothstep(Math.abs(alpha), 0.2, 0.34);
@@ -115,7 +131,7 @@ export function poseFlightCamera(o: FlightCameraInput) {
       camera.rotateX(-.018 * jolt);
     }
     // Hold Z to lean in and read the instruments.
-    camera.fov = T.MathUtils.damp(camera.fov, o.zoom ? 30 : tomcat || aircraft.id === "tern" ? 82 : 68, 9, dt);
+    camera.fov = T.MathUtils.damp(camera.fov, o.zoom ? 30 : tomcat || tern ? 82 : 68, 9, dt);
     return;
   }
   const offset = new T.Vector3(0, 4.5, 22 + Math.min(6, p.airspeed * 0.075));

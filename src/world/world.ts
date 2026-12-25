@@ -19,6 +19,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { releaseAfterUpload } from "./texture-memory";
 import {
   terrainHeight,
+  onShortFinal,
   runways,
   runwayLocal,
   random,
@@ -307,7 +308,7 @@ export function makeWorld(
   ocean.castShadow = false;
   ocean.receiveShadow = false;
   // Airfields: textured markings, edge lights, apron, hangars, and wind indicators.
-  const windsocks: T.Group[] = [];
+  const windsocks: { flag: T.Group; heading: number }[] = [];
   for (const [index, r] of runways.entries()) {
     const g = new T.Group();
     g.position.set(r.x, r.y + 0.22, r.z);
@@ -452,7 +453,8 @@ export function makeWorld(
     const flag = new T.Group();
     flag.position.y = 9;
     sock.add(flag);
-    windsocks.push(flag);
+    flag.name = `${r.name} windsock`;
+    windsocks.push({ flag, heading: r.heading });
     for (let i = 0; i < 6; i++) {
       const tube = mesh(
         new T.CylinderGeometry(
@@ -486,7 +488,8 @@ export function makeWorld(
   const dummy = new T.Object3D();
   const palmSites: TreeSite[] = [];
   let count = 0;
-  for (let attempt = 0; attempt < 10000 && count < 250; attempt++) {
+  // Leave the seeded stream intact when clearing the landing corridors.
+  for (let attempt = 0, sites = 0; attempt < 10000 && sites < 250; attempt++) {
     const x = (rng() - 0.5) * 2100,
       z = (rng() - 0.5) * 2100,
       h = terrainHeight(x, z);
@@ -502,6 +505,8 @@ export function makeWorld(
     dummy.position.set(x, h, z);
     dummy.rotation.y = rng() * Math.PI * 2;
     dummy.scale.setScalar(0.75 + rng() * 0.8);
+    sites++;
+    if (onShortFinal(x, z)) continue;
     dummy.updateMatrix();
     trunks.setMatrixAt(count, dummy.matrix);
     leaves.setMatrixAt(count, dummy.matrix);
@@ -514,7 +519,7 @@ export function makeWorld(
       yaw: dummy.rotation.y,
       stretch: 1,
       // Not from the shared stream, for the same reason as the apron's speckle.
-      shade: 0.84 + ((count * 0.618) % 1) * 0.3,
+      shade: 0.84 + (((sites - 1) * 0.618) % 1) * 0.3,
     });
     obstacles.push({
       x,
@@ -547,7 +552,7 @@ export function makeWorld(
   scene.add(crowns);
   crowns.castShadow = true;
   count = 0;
-  for (let attempt = 0; attempt < 9000 && count < 650; attempt++) {
+  for (let attempt = 0, sites = 0; attempt < 9000 && sites < 650; attempt++) {
     const x = (rng() - 0.5) * 1600,
       z = (rng() - 0.5) * 1600,
       h = terrainHeight(x, z);
@@ -566,17 +571,17 @@ export function makeWorld(
     const s = 3 + rng() * 6;
     dummy.scale.set(s, s * 0.85, s * 0.9);
     dummy.rotation.set(rng(), rng() * 6, 0);
+    const shade = new T.Color().setHSL(
+      0.28 + rng() * 0.055,
+      0.22 + rng() * 0.12,
+      0.26 + rng() * 0.1,
+    );
+    sites++;
+    if (onShortFinal(x, z)) continue;
     dummy.updateMatrix();
     crowns.setMatrixAt(count, dummy.matrix);
     obstacles.push({ x, y: h + s * 1.5, z, radius: s * 0.65, label: "tree" });
-    crowns.setColorAt(
-      count,
-      new T.Color().setHSL(
-        0.28 + rng() * 0.055,
-        0.22 + rng() * 0.12,
-        0.26 + rng() * 0.1,
-      ),
-    );
+    crowns.setColorAt(count, shade);
     count++;
   }
   crowns.count = count;
@@ -837,7 +842,7 @@ export function makeWorld(
         .addScaledVector(SUN_ALONG, Math.round(b / texel) * texel - b);
       sun.position.copy(sun.target.position).add(SUN_OFFSET);
     },
-    update(time: number, night: boolean) {
+    update(time: number, night: boolean, wind?: T.Vector3) {
       // Fade by elapsed time, not per frame: the same 0.022-per-frame feel at 60 FPS at any frame rate.
       if (time < lastTime) nightValue = night ? 1 : 0;
       nightValue = T.MathUtils.damp(nightValue, night ? 1 : 0, 1.335, time - lastTime);
@@ -852,9 +857,11 @@ export function makeWorld(
       starMat.opacity = nightValue;
       (scene.background as T.Color).lerpColors(daySky, nightSky, nightValue);
       (scene.fog as T.FogExp2).color.lerpColors(dayFog, nightFog, nightValue);
-      for (const flag of windsocks) {
-        flag.rotation.y = -0.5 + Math.sin(time * 0.5) * 0.15;
-        flag.rotation.z = Math.sin(time * 2.8) * 0.06;
+      for (const { flag, heading } of windsocks) {
+        // Cloth extends along local +X, downwind. Subtract the field's own rotation.
+        const strength = wind ? T.MathUtils.smoothstep(Math.hypot(wind.x, wind.z), 0, 7) : 1;
+        flag.rotation.y = (wind ? Math.atan2(-wind.z, wind.x) : -0.5 + Math.sin(time * 0.5) * 0.15) - heading;
+        flag.rotation.z = -1.3 * (1 - strength) + Math.sin(time * 2.8) * 0.06;
       }
       for (const b of boats) {
         const a = b.angle + time * b.speed;

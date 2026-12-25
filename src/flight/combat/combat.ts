@@ -5,13 +5,15 @@ import type { CannonHit } from "../cannon";
 import { CombatSimulation, REARM_TIME, RearmCrew, type WeaponPose } from "./simulation";
 import { stores } from "./loadout";
 import { rangeTargets } from "./range";
-import { CombatVisuals } from "./visuals";
+import { interceptors, Stormwatch } from "./stormwatch";
+import { CombatVisuals, type Blast } from "./visuals";
 import { captureCombat, encodeBlast, ReplayCombat, type CombatFrame } from "./tape";
 
 export type CombatAudio = {
   seeker(state: "off" | "search" | "lock", time: number): void;
   blast(distance: number): void;
   launch(): void;
+  missileWarning?(): void;
 };
 const ROCKET_SPEED = stores["rocket-pod-7"].speed;
 
@@ -23,6 +25,7 @@ export class CombatRange {
   private id = "";
   private aircraft: Object3D | null = null;
   simulation: CombatSimulation | null = null;
+  operation: Stormwatch | null = null;
   gun = new Vector3();
   hasGun = false;
   private hud: CombatHud;
@@ -41,7 +44,7 @@ export class CombatRange {
   ) {
     this.hud = new CombatHud(container);
   }
-  start(id: string, aircraft: Object3D, _pose: WeaponPose) {
+  start(id: string, aircraft: Object3D, pose: WeaponPose, stormwatch = false) {
     this.stop();
     const configuration = combatAircraft(id, aircraft);
     if (!configuration) return false;
@@ -52,8 +55,9 @@ export class CombatRange {
     this.simulation = new CombatSimulation(
       configuration.hardpoints,
       configuration.loadout,
-      rangeTargets(this.height),
+      stormwatch ? interceptors() : rangeTargets(this.height),
     );
+    if (stormwatch) this.operation = new Stormwatch(this.simulation, pose);
     this.visuals = new CombatVisuals(this.simulation, aircraft, this.water, configuration.keepStores);
     this.group.add(this.visuals.group);
     this.visuals.update(0, []);
@@ -65,6 +69,7 @@ export class CombatRange {
     this.visuals?.dispose();
     this.visuals = null;
     this.simulation = null;
+    this.operation = null;
     this.suspend();
     this.feedback = "";
     this.feedbackTime = 0;
@@ -79,6 +84,9 @@ export class CombatRange {
   }
   gunPressed() {
     return this.hud.pressed("gun");
+  }
+  get canRearm() {
+    return this.crew.eligible;
   }
   targets() {
     return this.simulation?.targets.filter((target) => target.health > 0) ?? [];
@@ -114,7 +122,18 @@ export class CombatRange {
       ...simulation.gunHits(gunHits),
       ...simulation.step(dt, pose, this.height),
     ];
-    if (this.crew.step(dt, pose.velocity.length(), grounded, pavement)) {
+    if (this.operation) {
+      const before = this.operation.hull;
+      const incoming = this.operation.incoming;
+      this.operation.step(dt, pose, keys.has("Space"));
+      if (!incoming && this.operation.incoming) this.audio?.missileWarning?.();
+      if (before > this.operation.hull) {
+        const blast: Blast = {point: pose.position.clone(), surface: "air", size: 0.65};
+        this.blasts.push(encodeBlast(blast));
+        this.visuals?.explode(blast);
+        this.audio?.blast(0);
+      }
+    } else if (this.crew.step(dt, pose.velocity.length(), grounded, pavement)) {
       simulation.rearm();
       this.onRearm?.();
       this.note("REARMED");
@@ -154,7 +173,7 @@ export class CombatRange {
   /** The sandbox's state for a replay frame; takes the blasts since the last call. */
   capture(flash = 0): CombatFrame | undefined {
     if (!this.simulation) return undefined;
-    const frame = captureCombat(this.simulation, this.blasts);
+    const frame = captureCombat(this.simulation, this.blasts, !!this.operation);
     if (flash) frame.flash = flash;
     this.blasts = [];
     return frame;
@@ -163,8 +182,7 @@ export class CombatRange {
     this.endReplay();
     if (!this.simulation || !this.aircraft) return;
     const combat = new ReplayCombat(this.id, this.aircraft, this.height, this.water, (point) =>
-      this.audio?.blast(point.distanceTo(this.aircraft!.position)),
-    );
+      this.audio?.blast(point.distanceTo(this.aircraft!.position)), !!this.operation);
     this.replayGroup.add(combat.visuals.group);
     this.replay = { combat, frames };
   }
@@ -196,6 +214,7 @@ export class CombatRange {
     pose: WeaponPose,
     showRange = visible,
     bufferHeight = 0,
+    showSights = true,
   ) {
     this.group.visible = showRange;
     this.visuals?.show(showRange);
@@ -203,7 +222,7 @@ export class CombatRange {
     if (bufferHeight && camera instanceof PerspectiveCamera)
       this.viewScale = bufferHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
     // This is a boresight only. The separate cannon reticle predicts gun drop.
-    const aim = this.simulation
+    const aim = this.simulation && showSights
       ? new Vector3(0, 0, -1000)
           .applyQuaternion(pose.quaternion)
           .add(pose.position)
@@ -221,9 +240,10 @@ export class CombatRange {
       pose.position,
       aim,
       seekerEdge,
-      visible && this.simulation && this.simulation.ammunition("rocket") > 0 ? this.rocketImpact(pose) : null,
+      visible && showSights && this.simulation && this.simulation.ammunition("rocket") > 0 ? this.rocketImpact(pose) : null,
       this.feedbackTime > 0 ? this.feedback : "",
       this.crew.progress > 0 ? Math.ceil(REARM_TIME - this.crew.progress) : 0,
+      this.operation?.reload,
     );
   }
   dispose() {

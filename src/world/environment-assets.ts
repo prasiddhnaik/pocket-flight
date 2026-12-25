@@ -6,6 +6,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { compactSceneryTextures } from "./texture-memory";
 import {
   random,
+  onShortFinal,
   terrainHeight,
   terrainSurfaceHeight,
   runways,
@@ -555,9 +556,12 @@ export function plantForest(obstacles: Obstacle[]) {
         : h < 120
           ? roll < 0.2 ? "broadleaf" : roll < 0.65 ? "round" : "tall"
           : roll < 0.12 ? "round" : "tall";
-    sites.push({ kind, x, y: h, z, scale, yaw: rng() * Math.PI * 2, stretch: 0.88 + rng() * 0.3, shade: 0.82 + rng() * 0.3 });
-    obstacles.push({ x, z, y: h + 3.4 * scale, radius: 1.3, label: "tree" });
+    const site = { kind, x, y: h, z, scale, yaw: rng() * Math.PI * 2, stretch: 0.88 + rng() * 0.3, shade: 0.82 + rng() * 0.3 };
+    // Consume the same seeded placements so distant scenery stays put.
     trees++;
+    if (onShortFinal(x, z)) continue;
+    sites.push(site);
+    obstacles.push({ x, z, y: h + 3.4 * scale, radius: 1.3, label: "tree" });
   }
   // Undergrowth gathers where the trees are, so the forest reads as thick from low level.
   let shrubs = 0;

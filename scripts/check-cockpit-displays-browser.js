@@ -174,7 +174,7 @@ async (page, labOnly = false) => {
     await page.evaluate(async () => {
       const { missions } = await import("/src/flight/missions.ts");
       const g = window.pocketFlight;
-      g.start(missions[1]);
+      g.start(missions.find((m) => m.id === "island"));
       g.cameraMode = "cockpit";
       g.orbit.y = 0.48;
     });

@@ -1,9 +1,10 @@
-import { supportsCombat } from "../aircraft/weapons/combat-loadouts";
+import { isFighter, supportsCombat } from "../aircraft/weapons/combat-loadouts";
 import { AircraftPicker } from "./AircraftPicker";
 import { deckOutline, nimitz } from "../world/nimitz-layout";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Plane,
+  Crosshair,
   Ship,
   ArrowUpRight,
   ArrowRight,
@@ -45,7 +46,8 @@ import { PocketFlight } from "../flight/game";
 import { getMusicTrack, musicTracks } from "../audio/music-tracks";
 import type { MusicTrackId } from "../audio/music-tracks";
 import type { Snapshot } from "../flight/game";
-import { carrierLandingMission, carrierMission, combatMission, missions } from "../flight/missions";
+import { carrierLandingMission, carrierMission, combatMission, freeFlight, missions, stormwatchMission } from "../flight/missions";
+import { MANUAL_BONUS, TOTAL_BANDITS } from "../flight/combat/stormwatch";
 import type { Mission, FlightResult } from "../flight/missions";
 import type { AircraftId } from "../aircraft/aircraft";
 import { paints } from "../aircraft/aircraft";
@@ -61,6 +63,7 @@ const Airshow = lazy(() => import("./Airshow"));
 const PilotPanel = lazy(() => import("./PilotPanel"));
 const ReplayStudio = lazy(() => import("../studio/ReplayStudio"));
 const icons: Record<string, LucideIcon> = {
+  intercept: Crosshair,
   sunrise: Sunrise,
   compass: Compass,
   mountain: Mountain,
@@ -90,6 +93,17 @@ function save(key: string, value: unknown) {
     /* The game remains playable with browser storage disabled. */
   }
 }
+function StormwatchKeys() {
+  return (
+    <div className="intercept-keys">
+      <div><kbd>Space</kbd> Hold to pursue</div><div><kbd>T</kbd> Next target</div>
+      <div><kbd>L</kbd> Fire on lock</div><div><kbd>V</kbd> Evade with flares</div>
+      <div><kbd>J</kbd> Cannon</div><div><kbd>K</kbd> Rocket</div>
+      <div><kbd>Shift</kbd> Accelerate</div><div><kbd>B</kbd> Tight turn</div>
+    </div>
+  );
+}
+
 function ReplayDownload({
   game,
   snapshot,
@@ -171,9 +185,15 @@ function MiniMap({
     const canvas = ref.current;
     if (!canvas || !map.current) return;
     const ctx = canvas.getContext("2d")!;
-    ctx.clearRect(0, 0, 256, 256);
-    ctx.drawImage(map.current, 0, 0);
-    const conv = (n: number) => (n / 2600 + 0.5) * 256;
+    // Keep the aircraft on the chart even for long jet finals over open water.
+    const extent = snapshot && snapshot.mode !== "menu" && !sandbox
+      ? Math.max(Math.abs(snapshot.x - originX), Math.abs(snapshot.z - originZ)) : 0;
+    const span = Math.max(2600, extent * 2.8);
+    const chart = 256 * 2600 / span;
+    ctx.fillStyle = "#5b9797";
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.drawImage(map.current, 128 - chart / 2, 128 - chart / 2, chart, chart);
+    const conv = (n: number) => (n / span + 0.5) * 256;
     const convX = (x: number) => conv(x - originX);
     const convZ = (z: number) => conv(z - originZ);
     if (mission.rings.length) {
@@ -202,9 +222,18 @@ function MiniMap({
     for (const r of runways) {
       ctx.save();
       ctx.translate(convX(r.x), convZ(r.z));
-      ctx.rotate(r.heading);
+      ctx.rotate(-r.heading);
       ctx.fillStyle = "#EDF2FF";
-      ctx.fillRect(-1.5, (-r.length / 2600) * 128, 3, (r.length / 2600) * 256);
+      const half = (r.length / span) * 128;
+      ctx.fillRect(-1.5, -half, 3, half * 2);
+      if (r.name === mission.land && snapshot?.ring === mission.rings.length && !snapshot.grounded) {
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.moveTo(0, half);
+        ctx.lineTo(0, half + 2600 / span * 256);
+        ctx.stroke();
+      }
       ctx.restore();
     }
     if (sandbox) {
@@ -266,8 +295,9 @@ export default function App() {
     [error, setError] = useState("");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [selected, setSelected] = useState(missions[0]),
+    [fighter, setFighter] = useState<AircraftChoice>("tern"),
     [panel, setPanel] = useState<
-      "missions" | "controls" | "log" | "settings" | "pilot" | null
+      "missions" | "controls" | "log" | "settings" | "pilot" | "stormwatch" | null
     >(null),
     [paint, setPaint] = useState(() => {
       const requested = new URLSearchParams(location.search).get("paint");
@@ -311,6 +341,7 @@ export default function App() {
     undefined,
   );
   const mode = snapshot?.mode ?? "menu";
+  const inSortie = mode === "paused" && !!snapshot?.sortie;
   const current = game.current?.mission ?? selected;
   const resumeAfterPanel = useRef(false);
   const debut = useRef<HTMLDialogElement>(null);
@@ -397,7 +428,7 @@ export default function App() {
       }
       if (!panel && e.code === "KeyR" && !e.repeat) {
         e.preventDefault();
-        if (!game.current?.restartLocked()) fly(current);
+        if (!game.current?.restartLocked()) fly(selected);
       }
       if (e.key === "Tab" && dialog) {
         const nodes = Array.from(
@@ -440,14 +471,19 @@ export default function App() {
       game.current.setPaint(next === "finch-attack" ? attackPaint : paint);
       setAircraftId(id);
       setFinchVariant(variant);
-      if (selected.id === "combat" && !supportsCombat(next)) setSelected(missions[0]);
+      if (selected.id === "combat" && (!supportsCombat(next) || (selected.stormwatch && !isFighter(next)))) setSelected(missions[0]);
       else if (selected === carrierLandingMission && id !== "tomcat") setSelected(carrierMission);
       save("pocket-flight-aircraft", next);
+      return true;
     } catch {
       setToast("Aircraft could not load. Please try again.");
     } finally {
       setSwitchingAircraft(false);
     }
+  };
+  const launchIntercept = async (button: HTMLButtonElement) => {
+    if (launchDisabled || (fighter !== choice && !(await changeAircraft(fighter)))) return;
+    if (button.isConnected) fly(stormwatchMission);
   };
   const changePaint = (i: number) => {
     if (attackFinch) {
@@ -529,6 +565,7 @@ export default function App() {
   const selectedIcon = icons[selected.icon];
   const SelectedIcon = selectedIcon;
   const completed = log.filter((l) => l.success),
+    sortieBest = Math.max(0, ...completed.filter((l) => l.intercept).map((l) => l.score)),
     best = completed.length ? Math.max(...completed.map((l) => l.score)) : 0;
   return (
     <main
@@ -693,7 +730,7 @@ export default function App() {
               <em>scenic route.</em>
             </h1>
             <p>
-              {aircraftId === "tomcat" ? "A Tomcat" : aircraftId === "tern" ? "A Tern 27" : "A small plane"}. A sun-drenched island.
+              {isFighter(choice) ? `Your ${aircraftName}` : "A small plane"}. A sun-drenched island.
               <br />
               And absolutely nowhere you have to be.
             </p>
@@ -719,31 +756,26 @@ export default function App() {
               <button
                 className="text-button"
                 disabled={launchDisabled}
-                onClick={() => fly(missions[7])}
+                onClick={() => fly(freeFlight)}
               >
                 Free flight <ArrowRight size={17} />
               </button>
-              {aircraftId === "tern" ? (
-                <button
-                  className="text-button range-launch"
-                  disabled={launchDisabled}
-                  onClick={flyDebut}
-                >
-                  Fly the debut
-                  <small>Interactive airshow</small>
-                </button>
-              ) : (
-                <button
-                  className="text-button range-launch"
-                  aria-label="Weapons sandbox"
-                  disabled={launchDisabled || !supportsCombat(choice)}
-                  onClick={() => fly(carrierMission)}
-                >
-                  Weapons sandbox
-                  <small>USS Nimitz</small>
-                </button>
-              )}
+              <button
+                className="text-button range-launch"
+                aria-label="Weapons sandbox"
+                disabled={launchDisabled || !supportsCombat(choice)}
+                onClick={() => fly(carrierMission)}
+              >
+                Weapons sandbox
+                <small>USS Nimitz</small>
+              </button>
             </div>
+            <button className="intercept-link" disabled={launchDisabled} onClick={() => {
+              setFighter(isFighter(choice) ? choice : "tern");
+              openPanel("stormwatch");
+            }}>
+              <Crosshair size={16} /> Air combat <ArrowUpRight size={14} />
+            </button>
             <button
               className="quick-help"
               onClick={() => openPanel("controls")}
@@ -824,11 +856,11 @@ export default function App() {
                   <b>
                     {switchingAircraft
                       ? "Loading aircraft…"
-                      : aircraftId === "tern" ? "Single-engine jet" : aircraftId === "heron" ? "Utility turboprop" : "Twin-engine jet"}
+                      : aircraftId === "tern" ? "Single-engine fighter" : aircraftId === "heron" ? "Utility turboprop" : "Twin-engine jet"}
                   </b>
                   <span>
                     {aircraftId === "tern"
-                      ? "L · Single shot / V · Sequence / Wing camera"
+                      ? "Afterburner · Sable rockets · Rime missiles"
                       : aircraftId === "tomcat"
                       ? "Automatic wing sweep · Tandem cockpit · Twin afterburners"
                       : aircraftId === "f15c"
@@ -843,6 +875,9 @@ export default function App() {
                   </span>
                   {aircraftId === "tern" && (
                     <div className="debut-links">
+                      <button disabled={launchDisabled} onClick={flyDebut}>
+                        <Plane size={13} /> Fly the debut
+                      </button>
                       <button
                         aria-haspopup="dialog"
                         disabled={launchDisabled}
@@ -974,7 +1009,7 @@ export default function App() {
               Back to the sky <Play size={18} />
             </button>
             <div className="pause-grid">
-              <button onClick={() => fly(current)}>
+              <button onClick={() => fly(selected)}>
                 <RotateCcw size={17} />
                 Restart flight
               </button>
@@ -1021,9 +1056,13 @@ export default function App() {
             </div>
             <h2>{result.title}</h2>
             <p>
-              {result.success
-                ? "A little adventure, beautifully flown."
-                : "A fresh aircraft and another adventure are one click away."}
+              {result.intercept
+                ? `${result.intercept.destroyed} of ${TOTAL_BANDITS} drones down${result.intercept.manualWaves ? " · Manual bonus +" + result.intercept.manualWaves * MANUAL_BONUS : ""}`
+                : result.touchdown
+                ? `Touchdown at ${result.touchdown.sinkFpm} ft/min · ${result.touchdown.offsetMetres.toFixed(1)} m from centerline`
+                : result.success
+                  ? "A little adventure, beautifully flown."
+                  : "A fresh aircraft and another adventure are one click away."}
             </p>
             <div className="result-score">
               {result.score.toLocaleString()} <small>POINTS</small>
@@ -1034,15 +1073,15 @@ export default function App() {
                 <span>FLIGHT TIME</span>
               </div>
               <div>
-                <strong>{Math.round(result.smoothness)}%</strong>
-                <span>SMOOTHNESS</span>
+                <strong>{result.intercept ? result.intercept.dodged : Math.round(result.smoothness) + "%"}</strong>
+                <span>{result.intercept ? "MISSILES EVADED" : "SMOOTHNESS"}</span>
               </div>
               <div>
                 <strong>{Math.round(result.health)}%</strong>
                 <span>AIRCRAFT</span>
               </div>
             </div>
-            <button className="primary full" onClick={() => fly(current)}>
+            <button className="primary full" onClick={() => fly(selected)}>
               {result.success ? "Fly it again" : "Try again"}
               <RotateCcw size={17} />
             </button>
@@ -1072,7 +1111,7 @@ export default function App() {
           }}
         >
           <section
-            className={`panel ${panel === "missions" ? "mission-panel" : panel === "pilot" ? "pilot-dialog" : ""}`}
+            className={`panel ${panel === "missions" ? "mission-panel" : panel === "pilot" ? "pilot-dialog" : panel === "stormwatch" ? "intercept-brief" : ""}`}
             role="dialog"
             aria-modal="true"
             aria-label={panel}
@@ -1088,6 +1127,34 @@ export default function App() {
               <Suspense fallback={<p className="pilot-opening">Opening the locker room…</p>}>
                 <PilotPanel />
               </Suspense>
+            )}
+            {panel === "stormwatch" && (
+              <>
+                <div className="brief-banner">
+                  <div><div className="eyebrow">ANVIL KEY &nbsp; / &nbsp; AIR COMBAT</div>
+                    <h2>Stormwatch</h2>
+                    <b>03:00 &nbsp; · &nbsp; 3 WAVES &nbsp; · &nbsp; 6 DRONES{sortieBest > 0 && <> &nbsp; · &nbsp; BEST {sortieBest.toLocaleString()}</>}</b>
+                  </div>
+                  <svg viewBox="-100 -100 200 200" aria-hidden="true">
+                    <g stroke="currentColor" fill="none">
+                      {[30,57,84].map(r => <circle key={r} r={r} />)}
+                      <path d="M-100 0H100M0 -100V100M-60 -60L0 0L60 -60" strokeDasharray="4 5" />
+                    </g>
+                    <path d="M0 -11L8 8L0 4L-8 8Z" fill="#a0fada" />
+                    <path d="M-40 -53l5 -5 5 5 -5 5ZM26 -39l5 -5 5 5 -5 5ZM53 18l5 -5 5 5 -5 5Z" fill="#ff8e67"/>
+                  </svg>
+                </div>
+                <p>Defend Anvil Key. Start airborne and clear every wave before time runs out. Down two drones within ten seconds for a chain bonus. Empty missile rails refill in six seconds.</p>
+                <StormwatchKeys />
+                <p>Steer with WASD or the arrows. Clear a wave without Space for {MANUAL_BONUS} bonus points. C switches views.</p>
+                <div className="fighter-options" role="group" aria-label="Choose fighter">
+                  {(["tern","tomcat","f15c","peregrine","stormbird"] as const).map(id =>
+                    <button key={id} aria-pressed={fighter === id} disabled={switchingAircraft} onClick={()=>setFighter(id)}>{choiceName(id)}</button>)}
+                </div>
+                <button className="primary full" disabled={launchDisabled} onClick={(e) => void launchIntercept(e.currentTarget)}>
+                  {switchingAircraft ? "Loading fighter…" : "Launch Stormwatch"} <ArrowUpRight size={18}/>
+                </button>
+              </>
             )}
             {panel === "missions" && (
               <>
@@ -1108,7 +1175,13 @@ export default function App() {
                       <ArrowUpRight size={17} />
                     </button>
                   )}
-                  {(aircraftId === "tomcat" ? [carrierMission, carrierLandingMission, combatMission, ...missions] : supportsCombat(choice) ? [carrierMission, combatMission, ...missions] : missions).map((m, i) => {
+                  {[
+                    ...(isFighter(choice) ? [stormwatchMission] : []),
+                    ...(supportsCombat(choice) ? [carrierMission] : []),
+                    ...(aircraftId === "tomcat" ? [carrierLandingMission] : []),
+                    ...(supportsCombat(choice) ? [combatMission] : []),
+                    ...missions,
+                  ].map((m, i) => {
                     const Icon = icons[m.icon];
                     const medal = log
                       .filter((l) => l.success && l.mission === m.name)
@@ -1133,7 +1206,9 @@ export default function App() {
                               <Trophy size={13} className={medal.medal ?? ""} />
                             )}
                           </strong>
-                          <span>{m.description}</span>
+                          <span>{m.short && aircraftId === "f15c"
+                            ? "Very short for the F-15C. Try Final approach at Palm Bay for more braking room."
+                            : m.description}</span>
                         </span>
                         <span className="mission-meta">
                           {m.duration}
@@ -1169,9 +1244,14 @@ export default function App() {
                 <div className="eyebrow">A LITTLE KNOW-HOW</div>
                 <h2>Your controls, at a glance.</h2>
                 <p>
-                  {aircraftName} · Keyboard or touch. Your flight pauses while
-                  you read.
+                  {aircraftName} · {inSortie ? "Stormwatch keyboard controls" : "Keyboard or touch"}. Your flight pauses while you read.
                 </p>
+                {inSortie ? (
+                  <>
+                    <StormwatchKeys />
+                    <p>Use WASD or the arrows to steer, even during pursuit. Hold Z to zoom. Press C to change views or R to restart.</p>
+                  </>
+                ) : <>
                 <div className="control-list">
                   <div>
                     <span>
@@ -1190,7 +1270,7 @@ export default function App() {
                     <span>
                       <b>Bank & turn</b>
                       <small>
-                        Lean into a turn. Release to gently level out.
+                        {beginnerAssist ? "Hold to bank. Release to level the wings." : "Roll into the turn, then countersteer to level the wings."}
                       </small>
                     </span>
                     <span>
@@ -1200,6 +1280,13 @@ export default function App() {
                       <kbd>A</kbd>
                       <kbd>D</kbd>
                     </span>
+                  </div>
+                  <div>
+                    <span>
+                      <b>Fine control</b>
+                      <small>Hold for quarter-strength pitch, bank, rudder and trim adjustments.</small>
+                    </span>
+                    <span><kbd>X</kbd></span>
                   </div>
                   <div>
                     <span>
@@ -1241,10 +1328,10 @@ export default function App() {
                     <span><kbd>Space</kbd><kbd>Z</kbd><kbd>T</kbd></span>
                   </div>}
                   {aircraftId === "tern" && <div>
-                    <span><b>Single shot / full sequence</b><small>Use Wing for the close-up camera cuts. Press L to reset after all four animations finish.</small></span>
+                    <span><b>Free flight display</b><small>Use Wing for close-ups. L plays a single shot and V plays the sequence. The sandbox uses live controls instead.</small></span>
                     <span><kbd>L</kbd><kbd>V</kbd></span>
                   </div>}
-                  {aircraftId === "tomcat" && (
+                  {(aircraftId === "tomcat" || aircraftId === "tern") && (
                     <div>
                       <span>
                         <b>Weapons sandbox</b>
@@ -1312,6 +1399,7 @@ export default function App() {
                   On touchscreens, use the flight stick and throttle slider.
                   Desktop keyboard controls offer the most precision.
                 </p>
+                </>}
                 <button className="primary full" onClick={closePanel}>
                   {resumeAfterPanel.current
                     ? "Resume flight"

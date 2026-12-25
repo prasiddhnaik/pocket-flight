@@ -2482,3 +2482,39 @@ select, input { accent-color: var(--brand); }
 .debut-film button { display: grid; place-items: center; width: 36px; height: 36px; color: inherit; border-radius: 50%; }
 .debut-film button:hover { background: #ffffff20; }
 .debut-film video { display: block; width: 100%; aspect-ratio: 64 / 27; background: black; }
+
+.intercept-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  vertical-align: middle;
+  margin: 12px 18px 0 0;
+  color: #132b6b;
+  background: #f6faffc9;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 11px;
+  border: 1px solid #6489cb80;
+  border-radius: 8px;
+}
+.intercept-link:hover, .intercept-link:focus-visible { background: white; color: var(--accent); }
+.intercept-link + .quick-help { vertical-align: middle; margin-top: 12px; }
+.panel.intercept-brief { width: min(644px, 92vw); padding: 0 32px 28px; }
+.intercept-brief .close-button { color: white; z-index: 1; }
+.intercept-brief .close-button:hover { background: #ffffff24; }
+.brief-banner {
+  background: linear-gradient(105deg, #0a1940 32%, transparent), repeating-linear-gradient(0deg,#8ceaff14 0 1px,transparent 1px 24px), repeating-linear-gradient(90deg,#8ceaff14 0 1px,transparent 1px 24px), #115061;
+  color: #fff; padding: 29px 32px; margin: 0 -32px 20px; overflow: hidden; position: relative;
+}
+.brief-banner svg { position: absolute; right: 8%; width: 214px; top: 52%; transform: translateY(-50%); color: #83edda6b; }
+.intercept-brief .brief-banner .eyebrow { color: #97f5d4; }
+.intercept-brief .brief-banner h2 { font: 600 46px/1.2 "Oxanium", sans-serif; margin: 7px 0; color: white; }
+.brief-banner b { font: 600 12px "Oxanium",sans-serif; color: #cbd8ff; letter-spacing: .12em; }
+.intercept-brief > p { font-size: 14px; color: #374870; }
+.intercept-keys { display:grid; grid-template-columns: 1fr 1fr; gap: 9px 14px; font-size: 13px; margin: 18px 0; }
+.intercept-keys kbd { display:inline-block; padding: 4px 0; width: 60px; text-align:center; margin-right: 8px; border-radius: 4px; border: 1px solid #c1cfe7; border-bottom-width: 2px; font: 700 13px "Oxanium",sans-serif; background: #edf3ff; }
+.fighter-options { display:flex; gap: 5px; margin: 19px 0 14px; }
+.fighter-options button { flex:auto; font-size: 12px; border-radius: 6px; padding: 10px 4px; border:1px solid #acbedd; color:#374870; }
+.fighter-options button:hover { background: #e9f1ff; }
+.fighter-options button[aria-pressed="true"] { background:#122b54; color:white; border-color:#122b54; }
+.intercept-brief .primary { width:100%; justify-content:center; }

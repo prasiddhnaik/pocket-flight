@@ -58,6 +58,7 @@ export type FlightEvent = {
   runway?: string;
   sink?: number;
   accuracy?: number;
+  centerlineOffset?: number;
   part?: ContactPart;
   point?: number[];
   normal?: number[];
@@ -66,6 +67,13 @@ export type FlightEvent = {
 };
 const CLOSED_THROTTLE = 0.05;
 const GO_AROUND_THROTTLE = 0.7;
+const ASSIST_BANK_LIMIT = MathUtils.degToRad(50);
+/** Most load change, in g, that full manual stick commands in flight. */
+const MANUAL_LOAD_RANGE = 6;
+/** Nosewheel angle at full lock, as solveWheelContacts steers it. */
+const NOSEWHEEL_LOCK = 0.4;
+/** Cornering load the narrowest landing gear holds with every wheel down. */
+const GROUND_TURN_LIMIT = 0.3 * GRAVITY;
 
 export class FlightPhysics {
   aircraftId: AircraftId = "finch";
@@ -121,6 +129,12 @@ export class FlightPhysics {
   automaticConfiguration = true;
   private manualGearTarget = 1;
   private manualFlapTarget = 0;
+  /** Initial actuator positions and commands for a flight starting on final. */
+  setLandingConfiguration() {
+    this.gearPosition = this.manualGearTarget = 1;
+    this.flapPosition = this.manualFlapTarget = this.hasFlaps ? 1 : 0;
+    this.automaticGearTarget = this.slowingToLand = true;
+  }
   setAutomaticConfiguration(enabled: boolean) {
     if (enabled === this.automaticConfiguration) return;
     // Holding the current actuator position avoids a jump or surprise command
@@ -321,11 +335,17 @@ export class FlightPhysics {
   surfaces = { pitch: 0, roll: 0, yaw: 0 };
   flapPosition = 0;
   elevatorTrim = 0;
+  /** Assist flew the last airborne step, so manual flight has to retrim first. */
+  private assistFlying = false;
   rollTrim = 0;
   yawTrim = 0;
   aerodynamics: ReturnType<typeof aircraftAerodynamics> | null = null;
   private groundTime = 0;
   private announcedAirborne = false;
+  /** A short bounce is part of the original touchdown. */
+  get readyForLanding() {
+    return this.airborneTime > 1.2;
+  }
   private recordLanding(
     sink: number,
     severity: number,
@@ -334,23 +354,19 @@ export class FlightPhysics {
   ) {
     const ground = groundAt(point.x, point.z),
       runway = ground.runway;
-    const accuracy = runway
-      ? Math.max(
-          0,
-          1 -
-            Math.abs(
-              (this.position.x - runway.x) * Math.cos(runway.heading) -
-                (this.position.z - runway.z) * Math.sin(runway.heading),
-            ) /
-              (runway.width / 2),
-        )
-      : 0;
+    const centerlineOffset = runway
+      ? Math.abs((this.position.x - runway.x) * Math.cos(runway.heading) -
+          (this.position.z - runway.z) * Math.sin(runway.heading))
+      : undefined;
+    const accuracy = runway && centerlineOffset !== undefined
+      ? Math.max(0, 1 - centerlineOffset / (runway.width / 2)) : 0;
     this.events.push({
       type: "landing",
       severity,
       runway: runway?.name,
       sink,
       accuracy,
+      centerlineOffset,
       part,
       tick: this.simulationTick,
     });
@@ -411,6 +427,7 @@ export class FlightPhysics {
     this.surfaces = { pitch: 0, roll: 0, yaw: 0 };
     this.flapPosition = this.hasFlaps && !airStart ? this.aircraftId === "heron" ? 0.5 : 0.65 : 0;
     this.lastImpact = 0;
+    this.assistFlying = false;
     this.events = [];
     this.engineOut = false;
     this.suspension = 0;
@@ -427,11 +444,9 @@ export class FlightPhysics {
     if (airStart && r === nimitz && this.aircraftId === "tomcat") {
       // Short, flyable practice approach on the same deck as the sandbox.
       const start = landingPoint(-340, -5.5);
-      this.position.set(nimitz.x + start.x, nimitz.y + (this.beginnerAssist ? 15.7 : 22), nimitz.z + start.z);
+      this.position.set(nimitz.x + start.x, nimitz.y + (this.beginnerAssist ? 19 : 22), nimitz.z + start.z);
       this.yaw = landingAngle;
-      this.gearPosition = this.manualGearTarget = 1;
-      this.automaticGearTarget = this.slowingToLand = true;
-      this.flapPosition = this.manualFlapTarget = 1;
+      this.setLandingConfiguration();
       this.recovery.down = true;
       this.recovery.extension = 1;
       const speed = Math.max(47, this.stallSpeed * 1.25);
@@ -466,6 +481,7 @@ export class FlightPhysics {
     this.rollTrim = trim.roll;
     this.yawTrim = trim.yaw;
     this.elevatorTrim = trim.pitch;
+    this.assistFlying = false;
     this.surfaces = { pitch: trim.pitch, roll: trim.roll, yaw: trim.yaw };
     this.angularVelocity.set(0, 0, 0);
     this.throttle = this.enginePower = trim.throttle;
@@ -546,6 +562,27 @@ export class FlightPhysics {
         tick: this.simulationTick,
         ...contact,
       });
+  }
+  /**
+   * Elevator that full manual stick commands in flight. A fixed elevator angle
+   * moves alpha the same amount at any speed, so its load grows with airspeed
+   * squared. Limit that load when fast. Near approach speed the limit is out of
+   * reach and the stick keeps the whole elevator for the flare.
+   */
+  private manualStickRange(aero: ReturnType<typeof aircraftAerodynamics>) {
+    const { geometry, moments } = this.design;
+    const qS = aero.dynamicPressure * geometry.wingArea;
+    if (qS <= 1) return 1;
+    // A pull also pitches the aircraft, and its damping resists the elevator.
+    // Together with the static margin that is the maneuver margin.
+    const damping = -aero.pitchMomentPerRate /
+      (this.loadedMass * aero.speed * geometry.meanAerodynamicChord);
+    return MathUtils.clamp(
+      (MANUAL_LOAD_RANGE * this.loadedMass * GRAVITY * (aero.staticMargin + damping)) /
+        (qS * moments.elevator),
+      0.05,
+      1,
+    );
   }
   step(dt: number, input: Controls, obstacles: CollisionObstacles = []) {
     this.events = [];
@@ -671,20 +708,24 @@ export class FlightPhysics {
         2,
         dt,
       );
-      this.gearSteering = MathUtils.damp(
-        this.gearSteering,
-        -MathUtils.clamp(input.yaw + input.roll * 0.6, -1, 1),
-        7,
-        dt,
-      );
     }
-    if (!this.hasFlaps)
-      this.gearSteering = MathUtils.damp(
-        this.gearSteering,
-        -MathUtils.clamp(input.yaw + input.roll * 0.6, -1, 1),
-        7,
-        dt,
-      );
+    const wheels = aircraftWheels[this.aircraftId];
+    const mainGearZ = Math.max(...wheels.map((w) => w.center.z));
+    const wheelbase = mainGearZ - noseWheelZ(this.aircraftId);
+    const groundSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    // Stop the nosewheel at a safe cornering load. Full lock at 25 m/s asks for
+    // several g sideways, which tips the airframe over its main wheels. Small
+    // corrections keep their full effect.
+    const lock = Math.min(
+      1,
+      Math.atan((wheelbase * GROUND_TURN_LIMIT) / Math.max(1, groundSpeed ** 2)) / NOSEWHEEL_LOCK,
+    );
+    this.gearSteering = MathUtils.damp(
+      this.gearSteering,
+      -MathUtils.clamp(input.yaw + input.roll * 0.6, -lock, lock),
+      7,
+      dt,
+    );
     const tanks = this.design.fuel.tanks;
     const storedFuel = Object.values(this.tankFuelKg).reduce(
       (sum, kg) => sum + kg,
@@ -793,8 +834,6 @@ export class FlightPhysics {
       .fromArray(design.propulsion.thrustCenter)
       .sub(balance.cg)
       .cross(new Vector3(0, 0, -thrust));
-    const wheels = aircraftWheels[this.aircraftId];
-    const mainGearZ = Math.max(...wheels.map((w) => w.center.z));
     const normalLoad = this.grounded
       ? Math.max(
           0,
@@ -827,18 +866,16 @@ export class FlightPhysics {
       )
     )
       groundMoment.set(0, 0, 0);
-    let command = {
-      pitch: MathUtils.clamp(input.pitch + this.elevatorTrim, -1, 1),
-      roll: MathUtils.clamp(input.roll + this.rollTrim, -1, 1),
-      yaw: MathUtils.clamp(input.yaw + this.yawTrim, -1, 1),
-    };
-    if (this.beginnerAssist && !this.crashed) {
-      const flightPath = Math.atan2(air.y, Math.hypot(air.x, air.z));
+    const qS = baseAero.dynamicPressure * design.geometry.wingArea;
+    const flightPath = Math.atan2(air.y, Math.hypot(air.x, air.z));
+    // Balance forces normal to the flight path. At approach angles thrust
+    // supplies part of that force, especially on the high-powered jets.
+    const normalWeight = this.loadedMass * GRAVITY * Math.cos(flightPath);
+    const balancedAlpha = (bank: number) => {
       const requiredCL =
-        (this.loadedMass * GRAVITY) /
-        (Math.max(1, baseAero.dynamicPressure * design.geometry.wingArea) *
-          Math.max(0.3, Math.cos(this.roll)));
-      const targetAlpha = MathUtils.clamp(
+        (normalWeight / Math.max(0.3, Math.cos(bank)) - thrust * Math.sin(baseAero.alpha)) /
+        Math.max(1, qS);
+      return MathUtils.clamp(
         (requiredCL -
           design.aerodynamics.cl0 -
           design.aerodynamics.flapLift * this.flapPosition) /
@@ -846,10 +883,57 @@ export class FlightPhysics {
         -0.04,
         baseAero.positiveStall * 0.82,
       );
+    };
+    if (!this.beginnerAssist && this.assistFlying && !this.grounded && qS > 1) {
+      // Hand over an aircraft trimmed for its present speed. Solve the steady
+      // 1 g balance, since the elevator in use may be holding a pull or a turn.
+      const steady = aircraftAerodynamics(
+        design,
+        this.velocity,
+        this.wind,
+        this.quaternion,
+        this.position.y,
+        balance.cg,
+        undefined,
+        undefined,
+        config,
+      );
+      this.elevatorTrim = MathUtils.clamp(
+        ((balancedAlpha(0) - steady.alpha) * steady.liftSlope * steady.staticMargin -
+          (steady.moment.x + thrustMoment.x) / (qS * design.geometry.meanAerodynamicChord)) /
+          design.moments.elevator,
+        -1,
+        1,
+      );
+    }
+    this.assistFlying = this.beginnerAssist && !this.grounded;
+    // Rotation on the wheels keeps the whole elevator. Ease onto the airborne
+    // range after liftoff so a held climb does not lose its nose.
+    const stickGain =
+      this.beginnerAssist || this.grounded
+        ? 1
+        : MathUtils.lerp(
+            1,
+            this.manualStickRange(baseAero),
+            MathUtils.smoothstep(this.airborneTime, 0, 2),
+          );
+    let command = {
+      pitch: MathUtils.clamp(input.pitch * stickGain + this.elevatorTrim, -1, 1),
+      roll: MathUtils.clamp(input.roll + this.rollTrim, -1, 1),
+      yaw: MathUtils.clamp(input.yaw + this.yawTrim, -1, 1),
+    };
+    if (this.beginnerAssist && !this.crashed) {
+      const height = this.position.y - groundHeight(this.position.x, this.position.z);
+      const targetAlpha = balancedAlpha(this.roll);
       let pitchRate = input.pitch * this.profile.pitchRate;
       if (!input.pitch && this.grounded) pitchRate = -this.pitch * 1.5;
       if (!input.pitch && !this.grounded)
-        pitchRate = (flightPath + targetAlpha - this.pitch) * 0.9;
+        pitchRate = (targetAlpha - baseAero.alpha) * 0.9;
+      if (!this.grounded && input.pitch < 0) {
+        // Limit the dive and keep the wing clear of its negative stall.
+        const dive = Math.max(-0.55, flightPath + baseAero.negativeStall * 0.7 - design.geometry.incidence);
+        pitchRate = Math.max(pitchRate, (dive - this.pitch) * 3);
+      }
       if (input.pitch > 0) {
         const rotation = this.stallSpeed * 1.2;
         const limit = this.grounded
@@ -861,10 +945,7 @@ export class FlightPhysics {
               flightPath + baseAero.positiveStall * 0.82,
             );
         pitchRate = Math.min(pitchRate, (limit - this.pitch) * 3);
-        if (
-          this.position.y - groundHeight(this.position.x, this.position.z) <
-          15
-        ) {
+        if (height < 15) {
           // Assistance commands elevator authority to protect tail clearance.
           // Manual flying uses the same contacts and can still strike the tail.
           for (const probe of this.probes) {
@@ -894,14 +975,40 @@ export class FlightPhysics {
           }
         }
       }
-      const rollRate = input.roll
-        ? -input.roll * this.profile.rollRate
-        : -this.roll * this.profile.bankRecovery;
-      const yawRate = !this.grounded
-        ? (Math.tan(this.roll) * GRAVITY) / Math.max(speed, 19) -
-          input.yaw * this.profile.rudderRate
-        : 0;
-      const desiredRate = new Vector3(pitchRate, yawRate, rollRate);
+      // Ease out of a climb before hitting the island's altitude limit.
+      // Allow two seconds for the flight path to respond to the elevator.
+      const headroom = islandEnvelope[this.aircraftId].maximumAltitude - this.position.y;
+      if (!this.grounded && headroom < speed * 3) {
+        const pathLimit = Math.atan2((headroom - 2 * Math.max(0, air.y)) / 3, Math.max(1, speed));
+        pitchRate = Math.min(pitchRate, (pathLimit + targetAlpha - this.pitch) * 2);
+      }
+      // Target a bank angle with 20% lift in reserve. Leave some steering
+      // authority at low speed and reduce bank for wingtip clearance.
+      const liftMargin = 0.8 * (speed / this.stallSpeed) ** 2;
+      const bankLimit = Math.min(
+        MathUtils.lerp(0.1, ASSIST_BANK_LIMIT, MathUtils.smoothstep(height, 3, 18)),
+        Math.acos(1 / Math.max(1.02, liftMargin)),
+      );
+      const bank = MathUtils.clamp(this.roll, -ASSIST_BANK_LIMIT, ASSIST_BANK_LIMIT);
+      const rollRate = MathUtils.clamp(
+        (-input.roll * bankLimit - this.roll) * (input.roll ? 1.65 : this.profile.bankRecovery),
+        -this.profile.rollRate,
+        this.profile.rollRate,
+      );
+      // A coordinated turn is about world up. Resolve that rotation onto
+      // the aircraft's body axes so a banked turn also pulls the nose around.
+      const turn = this.grounded ? 0 : Math.tan(bank) * GRAVITY / Math.max(speed, 19);
+      const horizontal = turn * Math.cos(this.pitch);
+      // On the wheels, ask the rudder for the turn the nosewheel is steering.
+      const yawRate = this.grounded
+        ? (groundSpeed * Math.tan(this.gearSteering * NOSEWHEEL_LOCK)) / wheelbase
+        : horizontal * Math.cos(bank) + rollRate * Math.sin(baseAero.alpha)
+          - input.yaw * this.profile.rudderRate;
+      const desiredRate = new Vector3(
+        pitchRate + horizontal * Math.sin(bank),
+        yawRate,
+        rollRate - turn * Math.sin(this.pitch),
+      );
       const desiredAcceleration = desiredRate
         .sub(this.angularVelocity)
         .multiplyScalar(4);
@@ -915,7 +1022,6 @@ export class FlightPhysics {
         .sub(baseAero.moment)
         .sub(thrustMoment)
         .sub(groundMoment);
-      const qS = baseAero.dynamicPressure * design.geometry.wingArea;
       if (qS > 1)
         command = {
           pitch: MathUtils.clamp(
@@ -1025,7 +1131,7 @@ export class FlightPhysics {
         0.16,
         Math.max(...supported.map((c) => c.compression)),
       );
-      if (!wasGrounded && this.airborneTime > 1.2) {
+      if (!wasGrounded && this.readyForLanding) {
         const landing = supported.reduce((a, b) => (a.load > b.load ? a : b));
         const point = landing.point
           .clone()
@@ -1147,7 +1253,7 @@ export class FlightPhysics {
       // It never levels the airplane or erases angular/lateral velocity.
       let correction = 0.003 + (hit.obstacle ? (hit.penetration ?? 0) : 0);
       if (!hit.obstacle) {
-        if (!this.grounded && !wasGrounded && this.airborneTime > 1.2) {
+        if (!this.grounded && !wasGrounded && this.readyForLanding) {
           this.recordLanding(
             closing,
             Math.max(0, (closing - 0.75) / 12),
@@ -1198,12 +1304,12 @@ export class FlightPhysics {
     if (this.aircraftId === "tomcat") this.recovery.afterStep(this, dt);
     this.attitude.setFromQuaternion(this.quaternion, "YXZ");
     this.attitudeDirty = false;
-    this.verticalSpeed = this.velocity.y;
     this.distance += this.position.distanceTo(prev);
     const ceiling = islandEnvelope[this.aircraftId].maximumAltitude;
     if (this.position.y > ceiling) {
       this.position.y = ceiling;
       this.velocity.y = Math.min(0, this.velocity.y);
     }
+    this.verticalSpeed = this.velocity.y;
   }
 }

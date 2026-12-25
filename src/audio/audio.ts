@@ -283,6 +283,24 @@ export class FlightAudio {
       0.1,
     );
   }
+  missileWarning() {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
+    for (const delay of [0, 0.16, 0.32]) {
+      const tone = ctx.createOscillator(), gain = ctx.createGain();
+      const start = ctx.currentTime + delay;
+      tone.type = "triangle";
+      tone.frequency.setValueAtTime(960, start);
+      tone.frequency.exponentialRampToValueAtTime(620, start + 0.12);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.09, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+      tone.connect(gain).connect(this.master);
+      tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+      tone.start(start);
+      tone.stop(start + 0.14);
+    }
+  }
   chime(success = true) {
     if (!this.enabled || !this.context) return;
     const ctx = this.context;

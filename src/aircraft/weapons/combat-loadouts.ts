@@ -1,4 +1,4 @@
-import { Box3, Object3D, Vector3 } from "three";
+import { Box3, Mesh, Object3D, Vector3 } from "three";
 import { finchAttackHardpoints } from "../finch/attack";
 import { F15C_MUZZLE } from "../../flight/cannon";
 import {
@@ -14,7 +14,10 @@ export type CombatAircraft = {
   /** Stores the model already shows, left on the aircraft instead of a stand-in. */
   keepStores?: string[];
 };
-const fighters = new Set(["f15c", "peregrine", "stormbird", "tomcat"]);
+const fighters = new Set(["f15c", "peregrine", "stormbird", "tomcat", "tern"]);
+export function isFighter(id: string) {
+  return fighters.has(id);
+}
 const registered = new Map<string, CombatAircraft>();
 export function supportsCombat(id: string) {
   return fighters.has(id) || id === "finch-attack" || registered.has(id);
@@ -57,6 +60,25 @@ export function combatAircraft(
   if (tomcat && !flash) return null;
   root.updateWorldMatrix(true, true);
   const hardpoints: Hardpoint[] = [];
+  if (id === "tern") {
+    // Stable station order also identifies the rounds in saved replays.
+    const rails = new Map<string, Object3D>();
+    root.traverse((node) => {
+      if (node.userData.weaponStore) rails.set(node.userData.asset_id, node);
+    });
+    const loadout: Loadout = [];
+    for (const key of ["SBL-01", "SBL-02", "RME-01", "RME-02"]) {
+      const rail = rails.get(key);
+      if (!rail || !rail.children.some((node) => node instanceof Mesh)) return null;
+      const store: unknown = rail.userData.storeLoad;
+      if (store !== "sable" && store !== "air-to-air") return null;
+      const position = root.worldToLocal(rail.getWorldPosition(new Vector3())).toArray();
+      hardpoints.push({ id: rail.name, position, loads: [store] });
+      loadout.push({ hardpoint: rail.name, store });
+    }
+    // The starboard cheek is 0.67 m from the centreline here.
+    return { hardpoints, loadout, gun: [0.69, 0.15, -4] };
+  }
   root.traverse((node) => {
     if (node.userData.weaponStore !== true) return;
     // Tomcat artwork has named, centred pivots shared with replay. Older

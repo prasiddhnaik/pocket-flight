@@ -7,7 +7,7 @@ import { Betty } from "../audio/betty";
 import { cockpitSpecs } from "../aircraft/cockpit-specs";
 import { hasSpeedBrake } from "../flight/flight-envelope";
 import { flightProfiles } from "../flight/flight-profiles";
-import { aircraftNames, climbReadout, formatClock } from "../app/flight-ui";
+import { aircraftNames, climbReadout, formatClock, headingReadout } from "../app/flight-ui";
 import { BarGauge } from "./BarGauge";
 import { isNewFlight } from "./boot";
 import { landingCue } from "./landing-cue";
@@ -20,6 +20,16 @@ import { prefersReducedMotion } from "./useSpring";
 import { WarningBanner } from "./WarningBanner";
 import { evaluateWarnings, freshLatch, type WarningId } from "./warnings";
 import "./hud.css";
+import { StormwatchHud } from "./StormwatchHud";
+
+function targetPosition({ x, y, visible }: NonNullable<Snapshot["target"]>) {
+  const left = `${(1 + x) * 50}%`, top = `${(1 - y) * 50}%`;
+  // Preserve the exact aim point. Only edge arrows can move in to clear the instruments.
+  return visible ? { left, top } : {
+    left: `clamp(min(24vw, 252px), ${left}, max(76vw, 100% - 252px))`,
+    top: `clamp(min(30vh, 210px), ${top}, max(75vh, 100% - 220px))`,
+  };
+}
 
 export type FlightHudProps = {
   game: PocketFlight | null;
@@ -80,7 +90,7 @@ export function FlightHud({
   const profile = flightProfiles[aircraftId];
   const jet = aircraftId !== "finch" && aircraftId !== "heron";
   const cue = landingCue({
-    active: s.mode === "playing" && s.slowingToLand && !s.grounded,
+    active: s.mode === "playing" && s.slowingToLand && !s.grounded && !s.approach?.flare && !s.approach?.brakeEarly && !s.engineOut,
     speed: s.speed,
     approachKnots: profile.approachKnots,
     speedBrake: hasSpeedBrake(aircraftId),
@@ -106,6 +116,36 @@ export function FlightHud({
 
   useEffect(() => () => betty.current?.silence(), []);
 
+  const flightTools = (
+      <div className="hud-tools">
+        {s.sortie ? (
+          <span className="hud-wind hud-glass" title="Load factor and engine setting">
+            {s.sortie.load.toFixed(1)} G <small>{s.speedBrake > 0.35 ? "BRAKE" : s.throttle > 95 ? "BOOST" : "THR " + Math.round(s.throttle) + "%"}</small>
+          </span>
+        ) : <span className="hud-wind hud-glass" title="Wind direction and speed">
+          <Wind size={16} />
+          {s.windFrom != null && <small>FROM {headingReadout(s.windFrom).degrees}°</small>}
+          {s.wind.toFixed(0)} <small>KT</small>
+        </span>}
+        <button className="hud-glass" title="Cycle camera (C)" aria-label="Cycle camera" onClick={() => game?.cycleCamera()}>
+          <Camera size={18} />
+        </button>
+        <button className="hud-glass" aria-label="Toggle flight audio" onClick={onToggleSound}>
+          {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
+        </button>
+        <button className="hud-glass hud-help" title="Flight controls" aria-label="Flight controls" onClick={onOpenControls}>
+          <CircleHelp size={18} />
+        </button>
+        <button className="hud-glass" aria-label="Pause flight" onClick={() => game?.pause()}>
+          <Pause size={18} />
+        </button>
+      </div>
+  );
+  if (s.sortie && s.mode === "playing") return <div className="holo-hud">
+    <StormwatchHud s={s} op={s.sortie}/>
+    {flightTools}
+  </div>;
+
   const speed = airspeedScale(aircraftId);
   const engine = s.instruments.engine;
   const fuel = s.instruments.fuelFraction;
@@ -120,45 +160,61 @@ export function FlightHud({
     ? `CVN-68 · ${s.camera === "chase" ? "C FOR COCKPIT" : "BOW CATAPULT"}`
     : s.tomcat?.wire ? "CVN-68 · ARRESTED LANDING"
       : s.tomcat?.hook === "down" ? "TAILHOOK DOWN" : null;
-  const flightWarning = s.stall || s.hint.startsWith("Engine out");
+  const flightWarning = s.stall || (s.engineOut && !s.grounded);
+  const rangeRunway = mission.id === "combat" && s.grounded && !s.onDeck;
+  const progress = deckStatus ?? (
+    s.totalRings > 0 ? `${s.ring}/${s.totalRings}`
+    : mission.id === "free" ? "FREE FLIGHT"
+    : mission.id !== "combat" ? "LANDING MISSION"
+    : !rangeRunway ? "STOP ON A RUNWAY TO REARM"
+    : s.camera === "cockpit" ? "HOLD Z FOR INSTRUMENTS" : "C TO CHANGE VIEW"
+  );
+  const showPath = s.flightPath && !(s.camera === "cockpit" && cockpitSpecs[aircraftId]?.hud);
+  const guidance = s.approach;
+  const range = s.target && (s.target.distance > 1000
+    ? `${(s.target.distance / 1000).toFixed(1)} km` : `${Math.round(s.target.distance)} m`);
 
   return (
-    <div className={`holo-hud ${boot !== "off" ? "booting" : ""} ${s.camera === "cockpit" && (cockpitSpecs[aircraftId] || aircraftId === "tomcat") ? "hud-in-cockpit" : ""}`}>
+    <div className={`holo-hud ${boot !== "off" ? "booting" : ""} ${s.camera === "cockpit" && (cockpitSpecs[aircraftId] || aircraftId === "tomcat" || aircraftId === "tern") ? "hud-in-cockpit" : ""}`}>
       <WarningBanner warning={warnings[0] ?? null} />
 
       <CompassRose heading={s.heading} />
+      {s.mode === "playing" && (
+        <section className="hud-nav hud-glass" aria-label="Altitude and ground track">
+          <div><span>MSL</span><b>{Math.round(s.altitude).toLocaleString("en-US")}</b> FT</div>
+          <div><span>AGL</span><b>{s.grounded ? 0 : Math.max(0, Math.round(s.agl)).toLocaleString("en-US")}</b> FT</div>
+          <div><span>GS</span><b>{Math.round(s.groundSpeed)}</b> KT</div>
+          <div><span>TRK</span><b>{s.track == null ? "—" : headingReadout(s.track).degrees + "°"}</b></div>
+          {s.fineControl && <strong>FINE · ¼ INPUT</strong>}
+        </section>
+      )}
 
       <header className="hud-objective hud-glass">
-        <span className="hud-label">{mission.name}</span>
-        <h3>{s.objective}</h3>
-        <div className="hud-progress">
+        <span className="hud-label">{rangeRunway ? "Weapons sandbox" : mission.name}</span>
+        <h3>{s.objective}{guidance && range && ` · ${range}`}</h3>
+        {guidance ? (
+          <div className="hud-guidance">
+            {guidance.gearUp ? <strong>CHECK GEAR</strong> : guidance.flare ? (
+              <strong>FLARE · EASE NOSE UP</strong>
+            ) : (
+              <>
+                <span aria-hidden="true" className="hud-lights">
+                  {[0, 1, 2, 3].map(i => <i key={i} className={i < guidance.whiteLights ? "white" : ""} />)}
+                </span>
+                <strong>{guidance.whiteLights === 2 ? "ON PATH" : guidance.whiteLights > 2 ? "HIGH" : "LOW"}</strong>
+                <span>{guidance.correction}</span>
+              </>
+            )}
+          </div>
+        ) : <div className="hud-progress">
           {Array.from({ length: s.totalRings }, (_, i) => (
             <i key={i} className={i < s.ring ? "done" : i === s.ring ? "next" : ""} />
           ))}
-          <span>
-            {deckStatus ?? (s.totalRings > 0 ? `${s.ring}/${s.totalRings}` : mission.id === "free" ? "FREE FLIGHT" : mission.id === "combat" ? "FREE RANGE" : "LANDING MISSION")}
-          </span>
-        </div>
+          <span>{progress}</span>
+        </div>}
       </header>
 
-      <div className="hud-tools">
-        <span className="hud-wind hud-glass" title="Wind">
-          <Wind size={16} />
-          {s.wind.toFixed(0)} <small>KT</small>
-        </span>
-        <button className="hud-glass" title="Cycle camera (C)" aria-label="Cycle camera" onClick={() => game?.cycleCamera()}>
-          <Camera size={18} />
-        </button>
-        <button className="hud-glass" aria-label="Toggle flight audio" onClick={onToggleSound}>
-          {sound ? <Volume2 size={18} /> : <VolumeX size={18} />}
-        </button>
-        <button className="hud-glass hud-help" title="Flight controls" aria-label="Flight controls" onClick={onOpenControls}>
-          <CircleHelp size={18} />
-        </button>
-        <button className="hud-glass" aria-label="Pause flight" onClick={() => game?.pause()}>
-          <Pause size={18} />
-        </button>
-      </div>
+      {flightTools}
 
       <div className="hud-map">
         {map}
@@ -170,17 +226,28 @@ export function FlightHud({
 
       {s.mode === "playing" && s.target && !(s.tern && s.camera === "wing" && !s.target.visible) && (
         <div
-          className={`target-label ${s.target.visible ? "" : "offscreen"}`}
-          style={{ left: `${(s.target.x * 0.5 + 0.5) * 100}%`, top: `${(-s.target.y * 0.5 + 0.5) * 100}%` }}
+          className={`target-label ${s.target.visible ? guidance ? "approach" : "" : "offscreen"}`}
+          style={targetPosition(s.target)}
         >
-          <span className="target-diamond">{s.target.visible ? "" : <Navigation size={17} />}</span>
+          <span className="target-diamond">{s.target.visible ? "" : (
+            <Navigation size={19} style={{ transform: `rotate(${s.target.angle - 45}deg)` }} />
+          )}</span>
           <span>
             {taxi ? "CAT" : s.ring < s.totalRings ? String(s.ring + 1).padStart(2, "0") : mission.land}{" "}
-            <b>{s.target.distance > 1000 ? `${(s.target.distance / 1000).toFixed(1)} km` : `${Math.round(s.target.distance)} m`}</b>
+            <b>{range}</b>
           </span>
         </div>
       )}
-      {s.mode === "playing" && (
+      {showPath && s.flightPath && (
+        <svg
+          className="hud-flight-path" viewBox="-21 -14 42 28" role="img" aria-label="Flight path"
+          style={{ left: `${(1 + s.flightPath.x) * 50}%`, top: `${(1 - s.flightPath.y) * 50}%` }}
+        >
+          <circle r="6" />
+          <path d="M-19 0H-6 M6 0H19 M0 -6V-13" />
+        </svg>
+      )}
+      {s.mode === "playing" && !showPath && mission.id !== "combat" && (
         <div className="center-reticle">
           <span />
           <i />
@@ -198,6 +265,7 @@ export function FlightHud({
             {damaged.map(([part, d]) => ` · ${part.toUpperCase()} ${Math.round((1 - d) * 100)}%`).join("")}
           </div>
         )}
+        {guidance?.brakeEarly && <div className="hud-landing-cue hud-glass">Idle · Hold B for short field</div>}
         {cue && <div className={`hud-landing-cue hud-glass ${cue.state}`}>{cue.text}</div>}
         <div className="hud-row">
           <Dial

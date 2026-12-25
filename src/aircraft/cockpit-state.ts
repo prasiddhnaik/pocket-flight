@@ -18,13 +18,15 @@ export type CockpitState = DisplayTelemetry & {
   grounded: boolean;
   slowingToLand: boolean;
   approachKnots: number;
-  target: { x: number; z: number } | null;
+  target: { x: number; z: number; name?: string } | null;
   contacts: readonly CockpitContact[];
   stores: CockpitStores | null;
   /** Horizontal speed over the ground, in metres a second. */
   groundSpeed?: number;
   /** Where the air is moving, in metres a second. */
   wind?: { x: number; z: number };
+  /** Velocity over the ground in the aircraft's own axes: right, up and aft, in metres a second. */
+  bodyVelocity?: { x: number; y: number; z: number };
 };
 export type ScreenKind = "hud" | "radar" | "threat" | "map" | "readout" | "flight" | "engines" | "pfd" | "mfd-nav" | "mfd-systems" | "esis" | "cdu";
 export type HudGeometry = { distance: number; height: number; eyeAbove: number };

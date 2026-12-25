@@ -48,6 +48,8 @@ interface Figure {
   /** Carries the whole trunk forward, front and back alike, so the spine can curve without changing the girth. */
   sway: Curve;
   chestForms: readonly Form[];
+  /** How the front of the cloth hangs, in millimetres forward at each height, on lines this far out from the middle. Blends from line to line. */
+  drape: readonly (readonly [x: number, forward: Curve])[];
   backForms: readonly Form[];
   muscles: readonly Muscle[];
   /** Share added round each lower leg, and the fullness behind the calf. */
@@ -61,6 +63,8 @@ interface Figure {
   gusset: number;
   /** Lifts the harness risers off the seat, clear of the seams and pockets under them. */
   risers: number;
+  /** Draws the front of the harness waist strap in towards the vest. */
+  strap: number;
   /** How far the shirt and waistband close on each other. The fitted suits wear a belt over theirs. */
   waistline: number;
 }
@@ -99,12 +103,14 @@ const him: Figure = {
     { t: 1.22, turn: 30, along: 0.13, round: 70, rise: 6 },
     { t: 1.28, turn: -110, along: 0.13, round: 50, rise: 3 },
   ],
+  drape: [],
   shin: through([0.29, 0], [0.335, -0.045], [0.41, 0.005], [0.5, -0.05], [0.57, -0.045], [0.66, 0]),
   calf: through([0.3, 0], [0.35, 1], [0.42, 8], [0.5, 0]),
   sleeve: through([0, 0], [0.25, 0], [0.52, -0.015], [0.8, -0.075], [1, -0.115], [1.22, -0.04], [1.45, -0.095], [1.6, -0.075], [1.75, 0]),
   shoulder: [7, 1, 6],
   gusset: 3,
   risers: 0,
+  strap: 0,
   waistline: 1,
 };
 
@@ -115,6 +121,7 @@ const herLimbs = {
   shoulder: [-4, -4, 2] as const,
   gusset: 0,
   risers: 0,
+  strap: 0,
   muscles: [
     { t: 0.26, turn: 10, along: 0.11, round: 60, rise: 4 },
     { t: 0.5, turn: 0, along: 0.07, round: 50, rise: -2 },
@@ -138,21 +145,30 @@ const standard: Figure = {
   back: through([0.86, 0], [0.92, 1], [0.99, -2], [1.08, -6], [1.17, -7], [1.27, 0]),
   sway: through([0.93, 0], [1.03, 3], [1.13, 11], [1.24, 3], [1.34, 0]),
   chestForms: thighs(4),
+  drape: [],
   backForms: herBack,
   waistline: 1,
 };
-/** The fitted cut: ribs, waist and hips run into each other over a longer distance, and the widest point rises from the thigh to the hip. */
+/** The fitted cut: the ribs taper into the waist over a long distance, with no shelf below the chest, and the widest point rises from the thigh to the hip. */
 const fitted: Figure = {
   ...herLimbs,
-  wide: through([0.86, 0], [0.92, 0.01], [0.97, 0.03], [1.03, 0.02], [1.09, 0.02], [1.15, 0.09], [1.19, 0.075], [1.24, 0.03], [1.3, -0.02], [1.38, 0]),
+  wide: through([0.86, 0], [0.92, 0.01], [0.97, 0.03], [1.03, 0.02], [1.09, 0.02], [1.15, 0.145], [1.185, 0.1], [1.215, 0.015], [1.24, -0.02], [1.27, -0.032], [1.32, -0.015], [1.38, 0]),
   deep: through([0.98, 0], [1.08, 0.02], [1.15, 0.105], [1.19, 0.09], [1.25, 0.02], [1.31, 0]),
   outer: through([0.48, 0], [0.56, -3], [0.65, -7], [0.75, -13], [0.81, -9], [0.86, -1], [0.92, 8], [0.98, 6], [1.05, 1], [1.1, 0]),
   front: through([0.86, 0], [0.95, -4], [1.01, -4], [1.1, 0], [1.21, 4], [1.26, 3], [1.325, -6], [1.4, 0]),
   back: through([0.8, 0], [0.87, 1.5], [0.92, -2], [0.97, -7], [1.02, -6], [1.08, 0]),
   sway: through([0.93, 0], [1.03, 4], [1.13, 11], [1.24, 3], [1.34, 0]),
   chestForms: thighs(4),
+  // The jacket bridges the middle of the chest and falls to the belt on one long line. It does not tuck in underneath.
+  drape: [
+    [0, through([1.1, 0], [1.16, 3], [1.18, 10], [1.2, 13], [1.22, 12], [1.24, 7], [1.265, 0], [1.29, -4], [1.32, -2], [1.36, 0])],
+    [0.05, through([1.1, 0], [1.14, 4], [1.18, 12], [1.2, 15], [1.22, 12], [1.24, 6], [1.26, 0], [1.29, -10], [1.32, -13], [1.36, -9], [1.41, 0])],
+    [0.085, through([1.1, 0], [1.14, 11], [1.18, 18], [1.21, 19], [1.24, 11], [1.26, 5], [1.285, -5], [1.32, -13], [1.36, -3], [1.4, 0])],
+    [0.13, () => 0],
+  ],
   backForms: herBack,
   risers: 5,
+  strap: 20,
   waistline: 0,
 };
 
@@ -224,14 +240,25 @@ function waistline(points: Vector3[], parts: string[], index: ArrayLike<number>,
 const lift = (forms: readonly Form[], x: number, y: number) => forms.reduce((sum, f) =>
   sum + (f.rise / 1000) * bell(x - f.x, f.across) * bell(y - f.y, y > f.y ? f.above : f.below), 0);
 
+/** How far the cloth hangs forward at a point `x` out from the middle, in metres. */
+const hang = (lines: Figure["drape"], x: number, y: number) => {
+  const end = lines.findIndex(([at]) => at > x);
+  if (end <= 0) return 0;
+  const [[from, a], [to, b]] = [lines[end - 1], lines[end]], share = smoothstep(x, from, to);
+  return (a(y) * (1 - share) + b(y) * share) / 1000;
+};
+
 /** Where a point of the finished figure goes. `arm` is the share of it that follows the arm. */
 const bend = (f: Figure, waist: ReturnType<typeof waistline>): Move => ([px, y, pz], arm, part, from) => {
   const side = px < 0 ? -1 : 1, trunk = (1 - arm) ** 2, close = f.waistline && trunk ? waist([px - from.x, y - from.y, pz - from.z], part) * f.waistline * trunk : 0;
   const x = Math.abs(px) * (1 + close), z = pz + (pz - AXIS) * close;
   let nx = x + trunk * (x * f.wide(y) + (f.outer(y) / 1000) * smoothstep(x, 0.085, 0.18)), ny = y, nz = z + trunk * (z - 0.022) * f.deep(y);
   nz += (trunk / 1000) * (f.back(y) * smoothstep(z, 0.03, 0.12) - f.front(y) * smoothstep(-z, -0.01, 0.07));
-  nz += trunk * (lift(f.backForms, x, y) * smoothstep(z, 0.03, 0.1) - lift(f.chestForms, x, y) * smoothstep(-z, -0.01, 0.06) - f.sway(y) / 1000);
-  if (part === "harness") nz += (f.risers / 1000) * trunk * bell(y - 0.9, 0.05) * smoothstep(z, 0.08, 0.14);
+  nz += trunk * (lift(f.backForms, x, y) * smoothstep(z, 0.03, 0.1) - (lift(f.chestForms, x, y) + hang(f.drape, x, y)) * smoothstep(-z, -0.01, 0.06) - f.sway(y) / 1000);
+  if (part === "harness") {
+    nz += (f.risers / 1000) * trunk * bell(y - 0.9, 0.05) * smoothstep(z, 0.08, 0.14);
+    nz += (f.strap / 1000) * trunk * bell(y - 1.224, 0.024) * smoothstep(-z, 0.03, 0.09);
+  }
   // The life preserver hangs from the chest. Out past here it would lie on the sleeve, which slides under it.
   if (part === "collar") nx = Math.min(nx, Math.max(x, 0.196));
   if (part === "torso") ny -= TAIL * f.waistline * trunk * (1 - smoothstep(y - from.y, 1.045, 1.095));

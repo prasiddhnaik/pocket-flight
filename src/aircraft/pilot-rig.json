@@ -2,7 +2,7 @@
  "eye": [0.0, 1.6714, -0.0464],
  "height": 1.83,
  "triangleBudget": 300000,
- "triangles": 248773,
+ "triangles": 262459,
  "parts": ["torso", "legs", "gloves", "boots", "vest", "harness", "collar", "helmet", "trim", "mask", "hose", "head", "kneeboard", "paper", "goggles", "lens", "visor", "patch", "callsign", "holster", "pistol", "radio", "flares", "flareCaps", "knife", "knifeGrip", "watch", "dial", "strobe", "beacon", "vestZip", "tailoring"],
  "neutral": 0.18,
  "hand": {

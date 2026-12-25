@@ -71,7 +71,7 @@ jobs:
       - run: bun run fit all --strict
 
   e2e:
-    # One runner per aircraft: software WebGL renders a few frames per second, so they run side by side.
+    # One runner per aircraft. Mesa uses the runner's CPU via desktop OpenGL under Xvfb.
     name: Startup and flight (${{ matrix.aircraft }})
     needs: build
     runs-on: ubuntu-latest
@@ -93,8 +93,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
-      - run: bunx playwright install --with-deps chromium
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: bunx playwright install --with-deps --no-shell chromium
       - uses: actions/download-artifact@v8
         with: { name: dist, path: dist }
       - name: Serve the production build
@@ -102,9 +102,10 @@ jobs:
           bunx vite preview --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4173/ > /dev/null && exit 0; sleep 1; done
           cat preview.log; exit 1
-      - run: bun run e2e --only "$AIRCRAFT"
+      - run: xvfb-run -a bun run e2e --mesa --only "$AIRCRAFT"
         env:
           AIRCRAFT: ${{ matrix.aircraft }}
+          LIBGL_ALWAYS_SOFTWARE: "1"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

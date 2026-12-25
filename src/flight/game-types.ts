@@ -1,13 +1,40 @@
+import type { PilotOffsets } from "../aircraft/pilot-motion";
+import type { TernEffects } from "../aircraft/tern/effects";
+import type { TernCues } from "../aircraft/tern/cues";
 import type * as T from "three";
+import type { WirePose } from "../world/nimitz-layout";
 import type { JetMotion } from "../aircraft/jet-effects";
 import type { SurfacePose } from "../aircraft/finch/control-surfaces";
 import type { InstrumentData } from "../hud/instrument-data";
 import type { ExportState } from "../replay/replay-export";
 import type { CombatFrame } from "./combat/tape";
 import type { FlightPhysics } from "./physics";
-export type CameraMode = "chase" | "cockpit" | "landing" | "cinematic";
+export type CameraMode = "chase" | "cockpit" | "landing" | "cinematic" | "wing";
 export type GameMode = "menu" | "playing" | "paused" | "result" | "replay";
+export type ScopeContact = { id: string; x: number; z: number } & (
+  | { kind: "drone" }
+  | { kind: "missile"; distance: number }
+);
+export type Sortie = {
+  load: number;
+  seconds: number;
+  wave: number;
+  score: number;
+  destroyed: number;
+  hull: number;
+  cooldown: number;
+  radio: string;
+  flash: number;
+  selected?: string;
+  pursuing: boolean;
+  returning: boolean;
+  contacts: ScopeContact[];
+  arrow: Snapshot["target"];
+};
+
 export type Snapshot = {
+  sortie?: Sortie;
+  tern?: TernEffects["status"];
   speed: number;
   altitude: number;
   agl: number;
@@ -16,19 +43,43 @@ export type Snapshot = {
   heading: number;
   verticalSpeed: number;
   wind: number;
+  windFrom: number | null;
+  groundSpeed: number;
+  fineControl: boolean;
+  track: number | null;
+  approach: {
+    whiteLights: number;
+    correction: string;
+    flare: boolean;
+    brakeEarly: boolean;
+    gearUp: boolean;
+  } | null;
+  flightPath: { x: number; y: number } | null;
   time: number;
   ring: number;
   totalRings: number;
   objective: string;
   hint: string;
   stall: boolean;
+  engineOut: boolean;
   crashed: boolean;
   grounded: boolean;
+  onDeck?: boolean;
+  carrierLaunch?: FlightPhysics["carrierLaunch"];
+  carrierTaxi?: FlightPhysics["carrierTaxi"];
   gearPosition: number;
   flapPosition: number;
   automaticConfiguration: boolean;
   slowingToLand: boolean;
   speedBrake: number;
+  tomcat?: {
+    sweep: number;
+    load: number;
+    burner: boolean;
+    hook: "up" | "lowering" | "down" | "raising";
+    wire?: number;
+    stopped: boolean;
+  };
   speedProtection: boolean;
   elevatorTrim: number;
   damage: FlightPhysics["damage"];
@@ -36,7 +87,7 @@ export type Snapshot = {
   z: number;
   pitch: number;
   roll: number;
-  target: { x: number; y: number; distance: number; visible: boolean } | null;
+  target: { x: number; y: number; distance: number; visible: boolean; angle: number } | null;
   camera: CameraMode;
   mode: GameMode;
   fps: number;
@@ -48,6 +99,9 @@ export type Snapshot = {
   instruments: InstrumentData;
 };
 export type ReplayFrame = {
+  pilotMotion?: PilotOffsets;
+  deckMotion?: FlightPhysics["deckMotion"];
+  wire?: WirePose;
   gearPosition?: number;
   flapPosition?: number;
   automaticConfiguration?: boolean;
@@ -59,6 +113,7 @@ export type ReplayFrame = {
   t: number;
   worldTime: number;
   jet?: Omit<JetMotion, "update">;
+  ternCues?: TernCues;
   throttle: number;
   speed: number;
   suspension: number;

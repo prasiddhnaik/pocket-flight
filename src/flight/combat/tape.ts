@@ -1,10 +1,12 @@
-import { Object3D, Vector3 } from "three";
+import { type Camera, Object3D, Vector3 } from "three";
+import { CannonFlash } from "../cannon-flash";
 import { combatAircraft } from "../../aircraft/weapons/combat-loadouts";
 import type { AircraftId } from "../../aircraft/aircraft";
 import type { FinchVariant } from "../../aircraft/finch/attack";
 import { aircraftChoice, choiceName } from "../../app/flight-ui";
 import { CombatSimulation, moveOrbit, type Ordnance } from "./simulation";
 import { rangeTargets } from "./range";
+import { interceptors } from "./stormwatch";
 import { stores } from "./loadout";
 import { CombatVisuals, type Blast } from "./visuals";
 import type { BlastSurface } from "./explosions";
@@ -20,8 +22,12 @@ export type CombatFrame = {
   stores: number[];
   /** Rounds in flight: id, 0 rocket or 1 missile, position, velocity. */
   rounds: number[][];
+  /** Stormwatch slots: position, velocity and bank. Old tapes use range orbits. */
+  tracks?: number[][];
   /** Blasts since the previous frame: position, surface, size. */
   blasts: number[][];
+  /** Visual variation for a burst since the last frame. Absent on old tapes. */
+  flash?: number;
 };
 type TapeFrame = { t: number; combat?: CombatFrame };
 
@@ -42,12 +48,14 @@ const decodeBlast = ([x, y, z, surface, size]: number[]): Blast => ({
   size,
 });
 
-export function captureCombat(simulation: CombatSimulation, blasts: number[][]): CombatFrame {
+export function captureCombat(simulation: CombatSimulation, blasts: number[][], stormwatch = false): CombatFrame {
   return {
+    ...(stormwatch && { tracks: simulation.targets.map(t =>
+      [...t.position.toArray(), ...t.velocity!.toArray(), t.bank ?? 0].map(metres)) }),
     clock: metres(simulation.clock),
     down: simulation.targets.filter((target) => target.health <= 0).map((target) => target.id),
     stores: simulation.stations.map((station) => station.remaining),
-    rounds: simulation.projectiles.map((round) => [
+    rounds: simulation.visibleRounds.map((round) => [
       round.id,
       round.kind === "rocket" ? 0 : 1,
       metres(round.position.x), metres(round.position.y), metres(round.position.z),
@@ -68,17 +76,26 @@ export class ReplayCombat {
   readonly visuals: CombatVisuals;
   private readonly simulation: CombatSimulation;
   private last: number | null = null;
+  private readonly anchor?: Object3D;
+  private flash?: CannonFlash;
+  private readonly position = new Vector3();
+  private readonly direction = new Vector3();
+  private readonly velocity = new Vector3();
+  private readonly still = new Vector3();
   constructor(
     id: string,
     aircraft: Object3D,
     height: (x: number, z: number) => number,
     water: (x: number, z: number) => boolean,
     private readonly onBlast?: (point: Vector3) => void,
+    stormwatch = false,
   ) {
     const configuration = combatAircraft(id, aircraft);
     if (!configuration) throw new Error(`${id} has no combat configuration.`);
-    this.simulation = new CombatSimulation(configuration.hardpoints, configuration.loadout, rangeTargets(height));
+    this.simulation = new CombatSimulation(configuration.hardpoints, configuration.loadout,
+      stormwatch ? interceptors() : rangeTargets(height));
     this.visuals = new CombatVisuals(this.simulation, aircraft, water, configuration.keepStores);
+    if (id === "tomcat") this.anchor = aircraft.getObjectByName("TomcatCannon");
   }
   private frameAt(frames: readonly TapeFrame[], time: number) {
     let lo = 0,
@@ -94,8 +111,13 @@ export class ReplayCombat {
     const tape = frame.combat;
     const since = time - frame.t;
     const clock = (tape?.clock ?? frame.t) + since;
-    for (const target of this.simulation.targets) {
-      moveOrbit(target, clock);
+    for (const [index, target] of this.simulation.targets.entries()) {
+      const track = tape?.tracks?.[index];
+      if (track && target.velocity) {
+        target.velocity.fromArray(track, 3);
+        target.position.fromArray(track).addScaledVector(target.velocity, since);
+        target.bank = track[6];
+      } else moveOrbit(target, clock);
       target.health = tape?.down.includes(target.id) ? 0 : (target.maxHealth ?? 3);
     }
     this.simulation.stations.forEach((station, i) => {
@@ -141,14 +163,43 @@ export class ReplayCombat {
       this.advance(frames, t, Math.min(t + STEP, time), viewScale, false);
     this.advance(frames, time, time, viewScale, false);
   }
-  pose(frames: readonly TapeFrame[], time: number, viewScale: number, audible = false) {
+  pose(frames: readonly TapeFrame[], time: number, viewScale: number, audible = false, camera?: Camera) {
     if (!frames.length) return;
     const step = this.last === null ? Infinity : time - this.last;
     if (step >= 0 && step < LONGEST_STEP) this.advance(frames, this.last!, time, viewScale, audible);
     else this.seek(frames, time, viewScale);
+    if (this.anchor && camera) {
+      const index = this.frameAt(frames, time);
+      const frame = frames[index], next = frames[index + 1];
+      // Slow recordings can have gaps longer than a nominal sample. Bridge
+      // consecutive lit frames, but leave single taps brief and old tapes dark.
+      const continuous = next?.combat?.flash && next.t - frame.t < LONGEST_STEP;
+      const pulse = continuous || time - frame.t < STEP + 1e-6 ? frame.combat?.flash ?? 0 : 0;
+      this.poseFlash(camera, this.anchor, pulse, step);
+    }
     this.last = time;
   }
+  private poseFlash(camera: Camera, anchor: Object3D, seed: number, step: number) {
+    if (!seed && !this.flash) return;
+    const seek = !this.flash || step < 0 || step >= LONGEST_STEP;
+    if (!this.flash) {
+      this.flash = new CannonFlash();
+      this.flash.reset(true);
+      this.visuals.group.add(this.flash.group);
+    } else if (seek) this.flash.reset(true);
+    // A scrub starts a new trail. Never stretch smoke across a camera cut.
+    this.velocity.copy(this.position);
+    anchor.getWorldPosition(this.position);
+    anchor.getWorldDirection(this.direction).negate();
+    const dt = seek ? 1 / 60 : step;
+    if (!seek && dt > 0) this.velocity.subVectors(this.position, this.velocity).divideScalar(dt);
+    else this.velocity.setScalar(0);
+    this.flash.step(dt, seed ? dt * 60 : 0, seed, this.position, this.direction, this.velocity, this.still);
+    this.flash.render(camera, this.position, this.direction);
+  }
   dispose() {
+    this.flash?.group.removeFromParent();
+    this.flash?.dispose();
     this.visuals.dispose();
   }
 }

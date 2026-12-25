@@ -86,3 +86,42 @@ test("archive stores a valid replay without a worker", async () => {
     JSON.parse(JSON.stringify(saveFrames(frames))),
   );
 });
+
+test("the saved wire bend survives JSON and rejects invalid cable indices", () => {
+  const frames = [frame(0), frame(1)];
+  frames[1].wire = { index: 2, x: -10, y: 0.075, z: 55 };
+  const replay = { ...details, aircraft: "tomcat", duration: 1, frames: saveFrames(frames) };
+  const saved = JSON.parse(JSON.stringify(replay));
+  expect(validateReplay(saved)).toBe(true);
+  expect(saved.frames[1].wire).toEqual(frames[1].wire);
+  saved.frames[1].wire.index = 4;
+  expect(validateReplay(saved)).toBe(false);
+  saved.frames[1].wire.index = 0;
+  saved.frames[1].wire.z = null;
+  expect(validateReplay(saved)).toBe(false);
+});
+
+test("trimmed Tern replays preserve animation time and validate the recorded cues", () => {
+  const frames = [frame(12, true), frame(13, true)];
+  frames[1].jet!.time = 13;
+  frames[1].ternCues = [{ take: "sequence", start: 12.4 }];
+  const saved = decodeFrames(`[${frames.map(encodeFrame).join(",")}]`, 12);
+  const replay = { ...details, aircraft: "tern", duration: 1, frames: saved };
+  expect(validateReplay(replay)).toBe(true);
+  expect(saved[1].t).toBe(1);
+  expect(saved[1].jet?.time).toBe(13);
+  expect(saved[1].ternCues).toEqual(frames[1].ternCues);
+  expect(validateReplay({ ...replay, aircraft: "finch" })).toBe(false);
+  saved[1].ternCues = [{ take: "unknown", start: 12.4 }];
+  expect(validateReplay(replay)).toBe(false);
+});
+
+test("pilot spring samples round-trip with old neutral frames and reject invalid offsets", () => {
+  const frames = [frame(0), frame(1)];
+  frames[1].pilotMotion = [-0.2, -0.3, 0.05, 0.06];
+  const replay = { ...details, duration: 1, frames: saveFrames(frames) };
+  expect(validateReplay(replay)).toBe(true);
+  expect(replay.frames[1].pilotMotion).toEqual(frames[1].pilotMotion);
+  replay.frames[1].pilotMotion = [0, 2, 0, 0];
+  expect(validateReplay(replay)).toBe(false);
+});

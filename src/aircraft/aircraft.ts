@@ -1,3 +1,6 @@
+import { TernEffects } from "./tern/effects";
+import { TomcatEffects } from "./tomcat/effects";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import * as T from "three";
 import { CockpitDisplays } from "./cockpit-displays";
 import { CockpitInterior } from "./cockpit-interior";
@@ -11,7 +14,7 @@ import { aureliaFlightOffsetY } from "./aurelia/flight-model";
 import { Pilot } from "./pilot";
 import { JetEffects } from "./jet-effects";
 import { STORMBIRD_CENTER, stormbirdLayout } from "./stormbird/stormbird-config";
-export type AircraftId = "finch" | "peregrine" | "aurelia" | "stormbird" | "heron" | "f15c";
+export type AircraftId = "finch" | "peregrine" | "aurelia" | "stormbird" | "heron" | "f15c" | "tomcat" | "tern";
 import { F15CEffects } from "./f15c/effects";
 import { f15cControlSurfaces } from "./f15c/mechanisms";
 import { addAircraftStores } from "./aircraft-stores";
@@ -74,9 +77,12 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
     displays: null as CockpitDisplays | AureliaFlightDisplays | null,
     interior: null as CockpitInterior<CockpitState> | null,
     pilot: null as Pilot | null,
+    get pilotSkeleton() {
+      return this.effects instanceof TernEffects ? this.effects.pilotSkeleton : this.pilot?.skeleton;
+    },
     cockpit: (cockpitSpecs[id] ?? null) as CockpitSpec | null,
-    effects: null as JetEffects | AureliaEffects | F15CEffects | null,
-    cameraScale: id === "f15c" ? 1.9 : id === "aurelia" ? 1.8 : id === "heron" ? 1.55 : id === "finch" ? 1 : 1.4,
+    effects: null as JetEffects | AureliaEffects | F15CEffects | TomcatEffects | TernEffects | null,
+    cameraScale: id === "tern" ? 1 : id === "f15c" ? 1.9 : id === "aurelia" ? 1.8 : id === "heron" ? 1.55 : id === "finch" ? 1 : 1.4,
     wings: [new T.Group(), new T.Group()] as T.Object3D[],
     gear: new T.Group() as T.Object3D,
     propeller: new T.Group() as T.Object3D,
@@ -107,6 +113,7 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       livery.forEach((material) => material.color.set(paints[index].color));
     },
     bodyCompression(meters: number, suspensionResolved = false) {
+      if (id === "tern" || id === "tomcat") return T.MathUtils.clamp(meters, 0, 0.155);
       if (suspensionResolved) return 0;
       // Finch has authored telescoping carriers. Stormbird contact already
       // includes its oleo stroke; the other jets have rigid exported legs.
@@ -116,7 +123,8 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       if (id === "heron") return; // Rigid fixed legs; contact datums match the CAD.
       const travel = T.MathUtils.clamp(meters, 0, 0.16);
       if (model.effects) {
-        model.effects.setSuspension(id === "stormbird" ? travel : 0);
+        if (id === "tern") model.effects.setSuspension(model.bodyCompression(meters));
+        else model.effects.setSuspension(id === "stormbird" || id === "tomcat" ? travel : 0);
         return;
       }
       for (const name of [
@@ -138,13 +146,16 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       model.displays?.dispose();
       model.interior?.dispose();
       model.pilot?.dispose();
-      if (model.effects instanceof F15CEffects) model.effects.dispose();
+      if (model.effects instanceof F15CEffects || model.effects instanceof TernEffects) model.effects.dispose();
       disposeAircraft(group);
     },
   };
-  model.ready = new GLTFLoader()
-    .loadAsync(
-      id === "f15c"
+  const loader = new GLTFLoader();
+  if (id === "tomcat" || id === "tern") loader.setMeshoptDecoder(MeshoptDecoder);
+  model.ready = loader.loadAsync(
+      id === "tern" ? "/assets/tern-27.glb" : id === "tomcat"
+        ? "/assets/tomcat-205.glb"
+        : id === "f15c"
         ? "/assets/f15c-eagle.glb"
         : id === "heron"
         ? "/assets/heron-ut9.glb"
@@ -162,11 +173,22 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
         return;
       }
       scene = gltf.scene;
+      if (id === "tern") {
+        // The pilot, cockpit and the two animated skins ship with this model.
+        gltf.scene.rotation.y = Math.PI;
+        const tern = new TernEffects(gltf.scene, gltf.animations);
+        model.effects = tern;
+        model.gear = tern.gear;
+        model.wings = tern.wings;
+        group.add(gltf.scene, tern.exhaust, tern.wheels.contacts);
+        return;
+      }
       // The attack variant's root name selects its tactical finish.
       const finchRoot = attack ? gltf.scene.getObjectByName("Finch_U2") : undefined;
       if (finchRoot) finchRoot.name = FINCH_ATTACK_ROOT;
-      prepareAircraftMaterials(gltf.scene);
-      if (id !== "aurelia") model.displays = new CockpitDisplays(gltf.scene, id);
+      // Tomcat's instrument glass, cockpit paint and animated dials ship in the GLB.
+      if (id !== "tomcat") prepareAircraftMaterials(gltf.scene);
+      if (id !== "aurelia" && id !== "tomcat") model.displays = new CockpitDisplays(gltf.scene, id);
       if (model.cockpit) model.interior = new CockpitInterior(gltf.scene, cockpitDriver(model.cockpit));
       group.add(gltf.scene);
       if (id === "heron") moveHeronSeats(gltf.scene);
@@ -180,6 +202,10 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       };
       model.wings = [part("Wing_Left"), part("Wing_Right")];
       model.gear = part("LandingGear");
+      if (id === "tomcat") {
+        model.effects = new TomcatEffects(gltf.scene);
+        return;
+      }
       if (id === "f15c") {
         for (const name of ["Aileron_Left", "Aileron_Right", "Flap_Left", "Flap_Right", "Stabilator_Left", "Stabilator_Right", "Rudder_Left", "Rudder_Right", "Canopy", "Airbrake", "Gear_Nose", "Gear_Left", "Gear_Right"])
           controls.set(name, part(name));

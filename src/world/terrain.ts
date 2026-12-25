@@ -1,3 +1,4 @@
+import { nimitz, onDeck } from "./nimitz-layout";
 import { rangeLayout, rangeMaximum, rangeSurface, rangeWorld, RANGE_NAME } from "./range-island";
 
 export const WORLD_SIZE = 2800;
@@ -50,6 +51,15 @@ export function runwayLocal(x: number, z: number, r: (typeof runways)[number]) {
     x: dx * Math.cos(r.heading) - dz * Math.sin(r.heading),
     z: dx * Math.sin(r.heading) + dz * Math.cos(r.heading),
   };
+}
+
+/** Reserve the last 220 m of final for the wings and a small crosswind correction. */
+export function onShortFinal(x: number, z: number) {
+  return runways.some((r) => {
+    const local = runwayLocal(x, z, r);
+    const beforeThreshold = local.z - r.length / 2;
+    return beforeThreshold > 0 && beforeThreshold < 220 && Math.abs(local.x) < 23;
+  });
 }
 export const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -147,11 +157,18 @@ export function terrainHeight(x: number, z: number) {
       (1 - smooth(81 + margin, 116 + margin, Math.abs(p.z - 47)));
     const blend = Math.max(runwayBlend, apronBlend);
     h = h * (1 - blend) + r.y * blend;
+    // The coastal ridge on the east side of Palm Bay used to cross the glide
+    // path. Grade just the high ground, leaving the shore and village intact.
+    const before = p.z - r.length / 2;
+    if (r === runways[0] && before > 0 && before < 180 && h > r.y + 1) {
+      const cut = (1 - smooth(22, 55, Math.abs(p.x))) * (1 - smooth(115, 180, before));
+      h -= cut * (h - r.y - 1);
+    }
   }
   return Math.max(-40, h);
 }
 export function groundAt(x: number, z: number) {
-  const runway = runways.find((r) => {
+  const runway = onDeck(x, z) ? nimitz : runways.find((r) => {
     const p = runwayLocal(x, z, r);
     return Math.abs(p.x) < r.width / 2 && Math.abs(p.z) < r.length / 2;
   });
@@ -160,13 +177,14 @@ export function groundAt(x: number, z: number) {
     runway,
     // The analytic surface is expensive; most callers only need the height.
     get water() {
-      return terrainHeight(x, z) < 0.25;
+      return runway !== nimitz && terrainHeight(x, z) < 0.25;
     },
   };
 }
 
 // Same rendered surface, without the extra water query needed by wheel VFX.
 export function groundHeight(x: number, z: number) {
+  if (onDeck(x, z)) return nimitz.y;
   let height = Math.max(0, terrainSurfaceHeight(x, z));
   for (const r of runways) {
     const p = runwayLocal(x, z, r);
@@ -224,7 +242,7 @@ function vertexHeight(ix: number, iz: number) {
   return terrainVertices[index];
 }
 const pavementCeiling = Math.max(
-  0,
+  nimitz.y,
   ...runways.map(
     (r) => r.y + Math.max(APRON_PAVEMENT_HEIGHT, RUNWAY_PAVEMENT_HEIGHT),
   ),

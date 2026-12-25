@@ -1,3 +1,5 @@
+import { samplePilotMotion } from "../aircraft/pilot-motion";
+import { TernEffects } from "../aircraft/tern/effects";
 import { GUN_FULL_SPEED } from "../aircraft/f15c/gun-spool";
 import * as T from "three";
 import { makeWorld } from "../world/world";
@@ -6,7 +8,7 @@ import { makeAircraft, type AircraftId, type AircraftModel } from "../aircraft/a
 import { engineVoice, FlightAudio } from "../audio/audio";
 import { applyJetReplay } from "../replay/replay-jet";
 import { initialJetInput } from "../aircraft/jet-effects";
-import { sampleFrames, type SavedReplay } from "../replay/replay-data";
+import { sampleDeckMotion, sampleFrames, sampleWire, type SavedReplay } from "../replay/replay-data";
 import type { Shot, StudioProject, StudioClip } from "./studio-model";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import {
@@ -33,7 +35,7 @@ export type SceneEditorOptions = {
   tool: TransformControlsMode;
   snap: boolean;
 };
-import { groundHeight, terrainHeight } from "../world/terrain";
+import { groundHeight, groundAt } from "../world/terrain";
 import { ReplayCombat, replayVariant } from "../flight/combat/tape";
 export class ReplayPreview {
   readonly renderer = new T.WebGLRenderer({
@@ -257,14 +259,15 @@ export class ReplayPreview {
         id,
         model.group,
         (x, z) => Math.max(0, groundHeight(x, z)),
-        (x, z) => terrainHeight(x, z) < 0.25,
+        (x, z) => groundAt(x, z).water,
         (point) => this.audio.blast(point.distanceTo(this.camera.position)),
+        !!replay.frames[0]?.combat?.tracks,
       );
       this.scene.add(playback.visuals.group);
       this.combat = { replay: replay.id, playback };
     }
     const viewScale = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
-    this.combat.playback.pose(replay.frames, time, viewScale, playing);
+    this.combat.playback.pose(replay.frames, time, viewScale, playing, this.camera);
   }
   load(replay: SavedReplay): Promise<void> {
     const id = this.modelKey(replay),
@@ -339,9 +342,11 @@ export class ReplayPreview {
     });
     model.setConfiguration(T.MathUtils.lerp(a.flapPosition ?? 0, b.flapPosition ?? 0, mix));
     if (model.effects) {
+      if (model.effects instanceof TernEffects) model.effects.restore(visual.ternCues ?? []);
       applyJetReplay(model.effects.motion, a.jet ?? {}, b.jet ?? {}, mix);
       model.effects.update(0, { ...initialJetInput(), lights: true });
     }
+    model.pilotSkeleton?.flex(samplePilotMotion(a.pilotMotion, b.pilotMotion, mix));
     const attitude = new T.Euler().setFromQuaternion(
       model.group.quaternion,
       "YXZ",
@@ -414,7 +419,7 @@ export class ReplayPreview {
         this.camera.position.copy(model.group.position).add(offset);
         this.camera.position.y = Math.max(
           this.camera.position.y,
-          terrainHeight(this.camera.position.x, this.camera.position.z) + 3,
+          groundHeight(this.camera.position.x, this.camera.position.z) + 3,
         );
         this.camera.lookAt(model.group.position);
       }
@@ -478,6 +483,11 @@ export class ReplayPreview {
         gunSpool: (model.effects?.motion.gunSpeed ?? 0) / GUN_FULL_SPEED,
         inferGun: true,
       },
+    );
+    this.world.updateCarrier(
+      model.group.position,
+      sampleDeckMotion(a.deckMotion, b.deckMotion, mix),
+      sampleWire(a.wire, b.wire, mix),
     );
     this.world.focusSun(model.group.position);
     this.renderer.render(this.scene, this.camera);

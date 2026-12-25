@@ -1,3 +1,5 @@
+import { isTernCues } from "../aircraft/tern/cues";
+import { deckWires, type DeckMotion, type WirePose } from "../world/nimitz-layout";
 import type { AircraftId } from "../aircraft/aircraft";
 import type { ReplayFrame } from "../flight/game";
 import type { FinchVariant } from "../aircraft/finch/attack";
@@ -30,11 +32,13 @@ const vector = (value: unknown, length: number): value is number[] =>
 const combatFrame = (c: CombatFrame) =>
   !!c &&
   Number.isFinite(c.clock) &&
+  (c.flash === undefined || (Number.isSafeInteger(c.flash) && c.flash >= 0)) &&
   Array.isArray(c.down) &&
   c.down.every((id) => typeof id === "string") &&
   Array.isArray(c.stores) &&
   c.stores.every(Number.isFinite) &&
   Array.isArray(c.rounds) &&
+  (c.tracks === undefined || (Array.isArray(c.tracks) && c.tracks.every((track) => vector(track, 7)))) &&
   c.rounds.every((round) => vector(round, 8)) &&
   Array.isArray(c.blasts) &&
   c.blasts.every((blast) => vector(blast, 5));
@@ -49,7 +53,7 @@ export function validateReplay(value: unknown): value is SavedReplay {
     typeof r.name === "string" &&
     typeof r.mission === "string" &&
     (r.variant === undefined || r.variant === "trainer" || r.variant === "attack") &&
-    ["finch", "peregrine", "aurelia", "stormbird", "heron", "f15c"].includes(r.aircraft) &&
+    ["finch", "peregrine", "aurelia", "stormbird", "heron", "f15c", "tomcat", "tern"].includes(r.aircraft) &&
     Number.isInteger(r.paint) &&
     r.paint >= 0 &&
     Number.isFinite(r.createdAt) &&
@@ -87,9 +91,15 @@ export function validateReplay(value: unknown): value is SavedReplay {
         Array.isArray(f.wings) &&
         f.wings.every((v) => typeof v === "boolean") &&
         (!f.jet || Object.values(f.jet).every(Number.isFinite)) &&
+        (f.pilotMotion === undefined || (vector(f.pilotMotion, 4) && f.pilotMotion.every((value) => Math.abs(value) <= 1))) &&
+        (f.ternCues === undefined || (r.aircraft === "tern" && isTernCues(f.ternCues))) &&
         (f.gearPosition === undefined || (Number.isFinite(f.gearPosition) && f.gearPosition >= 0 && f.gearPosition <= 1)) &&
         (f.flapPosition === undefined || (Number.isFinite(f.flapPosition) && f.flapPosition >= 0 && f.flapPosition <= 1)) &&
         (f.automaticConfiguration === undefined || typeof f.automaticConfiguration === "boolean") &&
+        (f.wire === undefined || (!!f.wire && Number.isInteger(f.wire.index) &&
+          !!deckWires[f.wire.index] && [f.wire.x, f.wire.y, f.wire.z].every(Number.isFinite))) &&
+        (f.deckMotion === undefined || (!!f.deckMotion &&
+          [f.deckMotion.axleZ, f.deckMotion.power, f.deckMotion.setup, f.deckMotion.stroke, f.deckMotion.recovery].every(Number.isFinite))) &&
         (f.suspensionResolved === undefined || typeof f.suspensionResolved === "boolean") &&
         (f.elevatorTrim === undefined || (Number.isFinite(f.elevatorTrim) && Math.abs(f.elevatorTrim) <= 1)) &&
         (f.simulationTick === undefined || (Number.isInteger(f.simulationTick) && f.simulationTick >= 0)) &&
@@ -142,6 +152,27 @@ export function decodeFrames(json: string, origin: number): SavedFrame[] {
   const frames = JSON.parse(json) as SavedFrame[];
   for (const f of frames) f.t -= origin;
   return frames;
+}
+/** Keep the moving deck equipment in sync with the interpolated replay aircraft. */
+export function sampleDeckMotion(a: DeckMotion | undefined, b: DeckMotion | undefined, mix: number): DeckMotion | undefined {
+  if (!a || !b) return mix === 1 ? b : a;
+  const lerp = (x: number, y: number) => x + (y - x) * mix;
+  return {
+    axleZ: a.axleZ,
+    setup: lerp(a.setup, b.setup),
+    power: lerp(a.power, b.power),
+    stroke: lerp(a.stroke, b.stroke),
+    recovery: lerp(a.recovery, b.recovery),
+  };
+}
+export function sampleWire(a: WirePose | undefined, b: WirePose | undefined, mix: number) {
+  if (!a || !b || a.index !== b.index) return mix === 1 ? b : a;
+  return {
+    index: a.index,
+    x: a.x + (b.x - a.x) * mix,
+    y: a.y + (b.y - a.y) * mix,
+    z: a.z + (b.z - a.z) * mix,
+  };
 }
 export function sampleFrames(frames: SavedFrame[], time: number) {
   let lo = 1,

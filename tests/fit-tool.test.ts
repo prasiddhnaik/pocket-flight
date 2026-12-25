@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import * as T from "three";
-import { crossings, faces, Tree, insideDepth, hidden, solidTrees } from "../scripts/fit/geometry";
+import { crossings, faces, skinPoints, Tree, insideDepth, hidden, solidTrees } from "../scripts/fit/geometry";
 import { load, state } from "../scripts/fit/load";
 import { joints, poses } from "../scripts/fit/checks";
 import { limits } from "../scripts/fit/limits";
 import { Pilot, pilotSeats } from "../src/aircraft/pilot";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
 import { fit } from "../scripts/fit";
+import { raycastEveryTriangle } from "./helpers/raycast-every-triangle";
 
 const v = (x: number, y: number, z: number) => new T.Vector3(x, y, z);
 test("triangle crossings distinguish separation and a true crossing", () => {
@@ -35,6 +36,37 @@ test("hidden rays stop at the target and use the current drawn index", () => {
   expect(hidden(v(0, 0, 1), v(0, 0, 0.5), new Tree(faces(mesh).faces))).toBe(false);
   mesh.geometry.setIndex([]);
   expect(hidden(v(0, 0, 1), v(0, 0, -1), new Tree(faces(mesh).faces))).toBe(false);
+});
+test("the tree finds the same first surface as a three.js raycast", () => {
+  // Flat walls, a sphere and a tilted ring give shared edges, zero-thickness boxes and slivers.
+  const solids = [new T.Mesh(new T.BoxGeometry(2, 1.5, 2.5, 3, 2, 4)), new T.Mesh(new T.SphereGeometry(0.7, 14, 9)), new T.Mesh(new T.TorusGeometry(1.4, 0.2, 7, 18))];
+  solids[1].position.set(0.31, 0.2, -0.17);
+  solids[2].rotation.set(0.4, 0.5, 0.6);
+  const list = solids.flatMap((solid) => faces(solid).faces);
+  const corners = list.flatMap(({ triangle: t }) => [t.a, t.b, t.c, t.a.clone().lerp(t.b, 0.5), t.getMidpoint(v(0, 0, 0))]);
+  const tree = new Tree([...list]), raycast = raycastEveryTriangle(list);
+  let hits = 0;
+  const compare = (origin: T.Vector3, direction: T.Vector3) => {
+    const { distance: expected, ray } = raycast(origin, direction);
+    if (expected !== undefined) hits++;
+    expect(tree.hit(ray, Infinity, 0)?.distance).toBe(expected);
+    if (!expected) return;
+    // A limit only drops surfaces at or beyond it.
+    expect(tree.hit(ray, expected, 0)).toBeUndefined();
+    expect(tree.hit(ray, expected + 1e-9, 0)?.distance).toBe(expected);
+  };
+  for (const eye of [v(0, 0, 0), v(0.13, -0.22, 0.41), v(3, 2.1, -1.7)]) for (const at of corners) compare(eye, at.clone().sub(eye).normalize());
+  // Straight down and straight back, as the seat checks cast, including from exactly on a wall or an edge.
+  for (const at of corners) for (const direction of [v(0, -1, 0), v(0, 0, 1)]) { compare(at, direction); compare(at.clone().addScaledVector(direction, -4), direction); }
+  expect(hits).toBeGreaterThan(5000);
+});
+test("skin points are the drawn vertices the triangle check uses", async () => {
+  const { pilot } = await load("f15c");
+  const plain = (points: ReturnType<typeof skinPoints>) => points.map((p) => [p.part, ...p.at.toArray()].join());
+  const points = skinPoints(pilot.root);
+  expect(points.length).toBeGreaterThan(1000);
+  expect(plain(points)).toEqual(plain(faces(pilot.root, true).points));
+  pilot.dispose();
 });
 test("quick real Aurelia seat pose uses game driver and catches a bad knee in memory", async () => {
   const { pilot, scene, driver, group } = await load("aurelia");
@@ -80,4 +112,4 @@ test("fit --strict passes a fitting airframe and fails one that needs review", a
   } finally {
     Object.assign(seat, saved);
   }
-}, 180_000);
+}, 30_000);

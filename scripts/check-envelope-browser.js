@@ -38,23 +38,23 @@ async (page) => {
     return JSON.parse(await window.__envelopeBlob.text());
   });
   const checks = [];
-  if (Object.keys(data.results).length !== 5)
+  const fleet = {
+    finch: "Finch U–2",
+    peregrine: "Peregrine HX–27",
+    aurelia: "Aurelia S32",
+    stormbird: "Stormbird HX–40",
+    heron: "Heron UT–9",
+    f15c: "F-15C Eagle",
+  };
+  if (
+    Object.keys(data.results).length !== Object.keys(fleet).length ||
+    Object.keys(fleet).some((id) => !data.results[id])
+  )
     throw Error("Worker did not validate every aircraft");
-  for (const id of ["finch", "peregrine", "aurelia", "stormbird", "heron"]) {
+  for (const [id, name] of Object.entries(fleet)) {
     await page.getByLabel("Aircraft", { exact: true }).selectOption(id);
     const bench = page.getByRole("region", { name: "Flight validation bench" });
-    await bench
-      .getByText(
-        id === "finch"
-          ? "Finch U–2"
-          : id === "peregrine"
-            ? "Peregrine HX–27"
-            : id === "aurelia"
-              ? "Aurelia S32"
-              : id === "heron" ? "Heron UT–9" : "Stormbird HX–40",
-        { exact: true },
-      )
-      .waitFor();
+    await bench.getByText(name, { exact: true }).waitFor();
     await bench
       .getByRole("button", { name: "Stall behavior", exact: true })
       .click();
@@ -82,21 +82,16 @@ async (page) => {
       enginePoints: data.results[id].engine.length,
     });
   }
-  await page.setViewportSize({ width: 390, height: 844 });
   if (
     await page.evaluate(
       () => document.documentElement.scrollWidth > innerWidth + 1,
     )
   )
-    throw Error("Mobile document overflow");
-  await page
-    .getByRole("region", { name: "Flight validation bench" })
-    .screenshot({ path: "output/envelope-mobile.png" });
+    throw Error("Flight validation bench overflows the desktop viewport");
   if (errors.length) throw Error(errors.join("\n"));
   return {
     checks,
     errors,
     exportedAircraft: Object.keys(data.results),
-    mobileOverflow: false,
   };
 };

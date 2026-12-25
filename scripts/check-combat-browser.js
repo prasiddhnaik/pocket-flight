@@ -13,9 +13,11 @@ async (page) => {
       await window.pocketFlight.aircraft.ready;
       await window.pocketFlight.world.ready;
     });
-    await page
-      .getByLabel("Choose aircraft", { exact: true })
-      .selectOption("f15c");
+    const choose = async (name) => {
+      await page.getByRole("combobox", { name: "Choose aircraft" }).click();
+      await page.getByRole("option", { name }).click();
+    };
+    await choose(/F-15C/);
     await page
       .getByRole("button", { name: "Weapons sandbox", exact: true })
       .click();
@@ -27,6 +29,7 @@ async (page) => {
       game.setSuspended(true);
       return {
         mode: game.mode,
+        deck: game.physics.carrierLaunch,
         rockets: game.combat.simulation.ammunition("rocket"),
         missiles: game.combat.simulation.ammunition("missile"),
         targets: game.combat.simulation.targets.length,
@@ -40,16 +43,19 @@ async (page) => {
     });
     if (
       initial.mode !== "playing" ||
+      initial.deck !== "held" ||
       initial.rockets !== 8 ||
       !initial.missiles ||
       initial.targets < 4
     )
       throw new Error(JSON.stringify(initial));
-    // Set an aiming pose, then exercise real keyboard input and the running game loop.
+    // The main button starts on the catapult. Reset the airframe for the
+    // airborne test pose so the deck holdback cannot constrain the shot.
     await page.evaluate(() => {
       const game = window.pocketFlight,
         p = game.physics;
       const target = game.combat.simulation.targets.find((target) => target.model === "board");
+      p.reset(true);
       p.position.copy(target.position).add(p.position.clone().set(0, 120, 400));
       const direction = target.position.clone().sub(p.position).normalize();
       p.initializeAirStart(160);
@@ -100,6 +106,7 @@ async (page) => {
       const station = sim.stations.find(
         (station) => station.store === "rocket",
       );
+      p.reset(true);
       p.position.copy(target.position).add(p.position.clone().set(0, 150, 650));
       p.initializeAirStart(160);
       const { Vector3, Quaternion } =
@@ -173,6 +180,7 @@ async (page) => {
       game.start(combatMission);
       const p = game.physics;
       const target = game.combat.simulation.targets.find((target) => target.kind === "air");
+      p.reset(true);
       p.position.copy(target.position).add(p.position.clone().set(0, 0, 650));
       const direction = target.position.clone().sub(p.position).normalize();
       p.initializeAirStart(180);
@@ -193,7 +201,8 @@ async (page) => {
     stage = "missile hits";
     await page.keyboard.down("l");
     await page.waitForFunction(
-      () => window.pocketFlight.combat.simulation.ammunition("missile") < 6,
+      (full) => window.pocketFlight.combat.simulation.ammunition("missile") < full,
+      initial.missiles,
     );
     await page.keyboard.up("l");
     await page.waitForFunction(
@@ -227,13 +236,17 @@ async (page) => {
     await page.screenshot({ path: "output/combat-check/missile-air-hit.png" });
     stage = "fleet entry";
     const fleet = [];
-    for (const choice of ["peregrine", "stormbird", "finch-attack"]) {
+    for (const [choice, name] of [
+      ["peregrine", /Peregrine/],
+      ["stormbird", /Stormbird/],
+      ["tomcat", /Tomcat/],
+      ["tern", /Tern/],
+      ["finch-attack", /Finch.*Attack/],
+    ]) {
       await page.evaluate(() => {
         window.pocketFlight.menu();
       });
-      await page
-        .getByLabel("Choose aircraft", { exact: true })
-        .selectOption(choice);
+      await choose(name);
       await page
         .getByRole("button", { name: "Weapons sandbox", exact: true })
         .click();
@@ -244,12 +257,15 @@ async (page) => {
           aircraft: game.aircraft.id,
           variant: game.aircraft.variant,
           mode: game.mode,
+          deck: game.physics.carrierLaunch,
           rockets: game.combat.simulation?.ammunition("rocket"),
           missiles: game.combat.simulation?.ammunition("missile"),
           gun: game.combat.hasGun,
         };
       });
-      if (result.mode !== "playing" || !result.rockets)
+      const actual = result.variant === "attack" ? "finch-attack" : result.aircraft;
+      if (actual !== choice || result.mode !== "playing" || result.deck !== "held" || !result.rockets ||
+          (choice === "tern" && (!result.gun || result.rockets !== 2 || result.missiles !== 2)))
         throw new Error(JSON.stringify(result));
       fleet.push({ choice, ...result });
     }

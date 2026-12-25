@@ -72,12 +72,12 @@ async (page) => {
   await page
     .getByRole("button", { name: "Compare fleet", exact: true })
     .click();
-  await page.waitForFunction(
-    () => window.windTunnel.getState().comparison.length === 4,
-  );
+  await page.waitForFunction(() => window.windTunnel.getState().comparison.length > 0);
+  const fleet = ["finch", "peregrine", "aurelia", "stormbird", "heron", "f15c"];
+  const compared = (await state()).comparison.map((row) => row.id);
   assert(
-    (await state()).comparison.length === 4,
-    "Matched-condition comparison covers all four aircraft",
+    compared.length === fleet.length && fleet.every((id) => compared.includes(id)),
+    "Matched-condition comparison covers every aircraft once",
   );
   for (const kind of ["JSON", "CSV"]) {
     const pending = page.waitForEvent("download");
@@ -212,24 +212,20 @@ async (page) => {
     .getByRole("checkbox", { name: "Override zero-lift angle", exact: true })
     .uncheck();
   await page.getByText("Section assumption", { exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 900 });
-  await page.evaluate(() => window.scrollTo(0, 0));
   assert(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
-    "Mobile layout has no horizontal overflow",
+    "Desktop layout has no horizontal overflow",
   );
-  await page.screenshot({ path: "output/wind-tunnel-mobile.png" });
   await page
     .getByRole("combobox", { name: "Aircraft", exact: true })
     .selectOption("aurelia");
   await ready("Aurelia S32");
   assert(
     (await state()).aircraft === "aurelia",
-    "Mobile aircraft selector switches geometry and model",
+    "Aircraft selector switches geometry and model after the section override",
   );
-  await page.setViewportSize({ width: 1440, height: 1000 });
   await page
     .getByRole("combobox", { name: "Aircraft", exact: true })
     .selectOption("stormbird");

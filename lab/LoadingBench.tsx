@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { AircraftId } from "../src/aircraft/aircraft";
 import { aircraftDesign, type Loading } from "../src/aircraft/aircraft-design";
 import calibration from "../src/aircraft/fuel-mass-calibration.json";
-import { aircraftCatalog } from "./aircraft";
+import { aircraftCatalog, type LabAircraftId } from "./aircraft";
 import { aircraftSystems, hydraulicPumpWatts } from "../src/aircraft/aircraft-systems";
 import { loadingSnapshot, type LoadingValidation } from "./loading-validation";
 const f = (n: number, digits = 1) => n.toFixed(digits);
 
-export function LoadingBench({ aircraft }: { aircraft: AircraftId }) {
+export function LoadingBench({ aircraft }: { aircraft: LabAircraftId }) {
   const design = aircraftDesign(aircraft);
   const hardware = aircraftSystems[aircraft];
   const [loadingState, setLoadingState] = useState({
@@ -21,7 +20,7 @@ export function LoadingBench({ aircraft }: { aircraft: AircraftId }) {
   const setLoading = (loading: Loading) =>
     setLoadingState({ aircraft, loading });
   const [results, setResults] = useState<
-    Partial<Record<AircraftId, LoadingValidation>>
+    Partial<Record<LabAircraftId, LoadingValidation>>
   >({});
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");

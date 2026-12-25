@@ -20,6 +20,8 @@ const fleet: { id: AircraftChoice; name: string; model: string }[] = [
   { id: "stormbird", name: "Stormbird", model: "HX–40" },
   { id: "heron", name: "Heron", model: "UT–9" },
   { id: "f15c", name: "F-15C", model: "Eagle" },
+  { id: "tern", name: "Tern", model: "27" },
+  { id: "tomcat", name: "F-14A", model: "Tomcat" },
 ];
 
 export function AircraftPicker({

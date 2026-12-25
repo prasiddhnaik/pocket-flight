@@ -78,12 +78,13 @@ const smokeFragment = `
 precision highp float;
 #include <logdepthbuf_pars_fragment>
 varying vec2 vUv;varying float vLife,vSeed;
+uniform float opacity;
 void main(){
 #include <logdepthbuf_fragment>
 vec2 q=vUv*2.-1.;
 float swirl=sin(q.x*8.+vSeed+vLife*3.)*sin(q.y*9.-vSeed)*.09;
 float edge=1.-smoothstep(.05,1.,length(q)+swirl);
-float alpha=edge*edge*pow(1.-vLife,1.5)*.5;
+float alpha=edge*edge*pow(1.-vLife,1.5)*opacity;
 gl_FragColor=vec4(mix(vec3(.5,.5,.48),vec3(.8,.8,.78),vLife),alpha);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
@@ -98,6 +99,7 @@ export class CannonFlash {
   }));
   readonly smoke = new T.InstancedMesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({
     vertexShader: smokeVertex, fragmentShader: smokeFragment, transparent: true, depthWrite: false,
+    uniforms: { opacity: { value: .5 } },
   }), capacity);
   readonly glow = new T.Mesh(new T.PlaneGeometry(1, 1), new T.ShaderMaterial({
     vertexShader: glowVertex, fragmentShader: glowFragment, uniforms: { brightness: { value: 1 } },
@@ -117,6 +119,8 @@ export class CannonFlash {
   private flashAge = Infinity;
   private emission = 0;
   private sequence = 0;
+  private recessed = false;
+  private pulse = 0;
 
   constructor() {
     this.flash.name = "Cannon_muzzle_flash";
@@ -140,14 +144,20 @@ export class CannonFlash {
   step(dt: number, fired: number, shots: number, origin: T.Vector3, direction: T.Vector3, velocity: T.Vector3, wind: T.Vector3) {
     if (dt <= 0) return;
     this.flashAge = fired ? 0 : this.flashAge + dt;
-    this.flash.visible = this.glow.visible = this.flashAge < .018;
+    // A slow frame can advance three fixed steps before the first draw.
+    this.flash.visible = this.glow.visible = this.flashAge < (this.recessed ? .05 : .018);
     if (fired) {
       const variation = (Math.sin(shots * 78.233) * 43758.5453) % 1;
       const seed = Math.abs(variation);
       this.flash.material.uniforms.phase.value = shots * 2.39996;
       this.flash.material.uniforms.brightness.value = .7 + seed * .6;
       this.flash.scale.set(.17 + seed * .08, .17 + seed * .08, .75 + seed * .6);
-      this.glow.material.uniforms.brightness.value = .65 + seed * .5;
+      this.pulse = .65 + seed * .5;
+      if (this.recessed) {
+        this.flash.scale.multiplyScalar(.84);
+        this.flash.material.uniforms.brightness.value *= .72;
+      }
+      this.glow.material.uniforms.brightness.value = this.pulse;
       this.glow.scale.setScalar(1.5 + seed * .9);
     }
     this.light.intensity = this.flash.visible ? 1.5 * this.flash.material.uniforms.brightness.value : 0;
@@ -181,13 +191,27 @@ export class CannonFlash {
     particle.age += dt;
   }
 
-  render(camera: T.Camera, origin: T.Vector3, direction: T.Vector3) {
+  render(camera: T.Camera, origin: T.Vector3, direction: T.Vector3, cockpitRotation?: T.Quaternion) {
     this.flash.position.copy(origin);
     this.flash.quaternion.setFromUnitVectors(forward, direction);
     this.light.position.copy(origin).addScaledVector(direction, .06);
     camera.getWorldQuaternion(this.cameraRotation);
     this.glow.position.copy(origin).addScaledVector(direction, .3);
     this.glow.quaternion.copy(this.cameraRotation);
+    if (this.recessed) {
+      // A broad halo reads from chase but would cover the entire inspection
+      // view. Keep the illuminated skin and the smoke translucent up close.
+      const far = T.MathUtils.smoothstep(camera.position.distanceTo(origin), 5, 28);
+      this.glow.scale.setScalar((.76 + 3.75 * far) * (.8 + .24 * this.pulse));
+      this.glow.material.uniforms.brightness.value = this.pulse * (.13 + .94 * far);
+      this.light.position.copy(origin).addScaledVector(direction, .12);
+      this.light.intensity = this.flash.visible ? this.pulse * .13 : 0;
+      if (cockpitRotation) {
+        // Keep the reflection on the same side of the coaming as the pilot looks around.
+        this.light.position.set(-.42, -.16, -.26).applyQuaternion(cockpitRotation).add(camera.position);
+        this.light.intensity *= 3;
+      }
+    }
     this.cameraInverse.copy(this.cameraRotation).invert();
     let index = 0;
     for (const particle of this.particles) {
@@ -211,7 +235,18 @@ export class CannonFlash {
   }
 
   suspend() { this.flashAge = Infinity; this.flash.visible = this.glow.visible = false; this.light.intensity = 0; this.emission = 0; }
-  reset() { this.linger = 0;
+  reset(recessed = false) {
+    this.recessed = recessed;
+    // In a recess the far wall of the ray-march box falls behind the skin.
+    // Test depth at the near face so the visible part of the volume survives.
+    const side = recessed ? T.FrontSide : T.BackSide;
+    if (this.flash.material.side !== side) {
+      this.flash.material.side = side;
+      this.flash.material.needsUpdate = true;
+    }
+    this.flash.renderOrder = recessed ? 2 : 0;
+    this.smoke.material.uniforms.opacity.value = recessed ? .105 : .5;
+    this.linger = 0;
     this.suspend(); this.sequence = 0;
     this.particles.forEach(particle => { particle.age = smokeLifetime; });
     this.smoke.count = 0;

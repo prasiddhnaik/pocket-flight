@@ -15,17 +15,19 @@ export type Store = {
   lifetime: number;
   damage: number;
 };
-// Training approximations, not manufacturer flight or firing tables.
+// Shared training rocket. The Tern carries individual rounds on open rails.
+const rocket: Store = {
+  kind: "rocket",
+  rounds: 4,
+  massKg: 60,
+  dragArea: 0.035,
+  speed: 350,
+  lifetime: 8,
+  damage: 3,
+};
 export const stores: Readonly<Record<string, Store>> = {
-  rocket: {
-    kind: "rocket",
-    rounds: 4,
-    massKg: 60,
-    dragArea: 0.035,
-    speed: 350,
-    lifetime: 8,
-    damage: 3,
-  },
+  rocket,
+  sable: { ...rocket, rounds: 1 },
   "rocket-pod-7": {
     kind: "rocket",
     rounds: 7,

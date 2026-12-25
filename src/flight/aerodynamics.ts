@@ -170,8 +170,8 @@ export function aircraftThrust(
     );
   }
   const mach = speed / localSoundSpeed(altitude);
-  if (design.id === "f15c") {
-    // Estimated twin F100-class installed map, independent of the legacy deck.
+  if (design.id === "f15c" || design.id === "tomcat") {
+    // Estimated twin-jet installed map using each design’s own thrust ratings.
     // Explicitly subsonic: density lapse and inlet momentum losses are estimates.
     const lapse = Math.min(1, Math.max(0, densityRatio)) ** 0.72;
     const inlet = MathUtils.clamp(1 - 0.12 * mach, 0.82, 1);
@@ -210,6 +210,7 @@ export type AerodynamicConfiguration = {
   wingDamage: number;
   gearDamage: number;
   airbrake?: number;
+  sweep?: number;
   liftDump?: number;
   leftWingDamage?: number;
   rightWingDamage?: number;
@@ -235,18 +236,20 @@ export function aircraftAerodynamics(
 ) {
   const flow = bodyAirflow(velocity, wind, orientation),
     density = airDensity(altitude);
-  const a = design.aerodynamics,
-    g = design.geometry,
-    m = design.moments;
+  // Sweep trades low-speed lift and roll leverage for lower profile drag.
+  const sweep = design.id === "tomcat" ? MathUtils.clamp(config.sweep ?? 0, 0, 1) : 0;
+  const a = design.aerodynamics, g = design.geometry, m = design.moments;
+  const span = g.span - 7.96 * sweep;
+  const liftSlope = a.liftSlope * (1 - (1.22 / 4.55) * sweep);
   const flap = MathUtils.clamp(config.flap, 0, 1),
     alpha = flow.alpha + g.incidence;
   const cl0 = a.cl0 + a.flapLift * flap,
     clMax = a.clMax + a.flapLift * flap;
-  const positiveStall = (clMax - cl0) / a.liftSlope,
-    negativeStall = (a.clMin - cl0) / a.liftSlope;
+  const positiveStall = (clMax - cl0) / liftSlope,
+    negativeStall = (a.clMin - cl0) / liftSlope;
   const attached = MathUtils.clamp(alpha, negativeStall, positiveStall);
   const separation = 1 - Math.exp(-8 * Math.abs(alpha - attached));
-  const attachedCL = cl0 + a.liftSlope * attached;
+  const attachedCL = cl0 + liftSlope * attached;
   // Normalize the measured section lift loss about each concept's own CLmax
   // and critical angle. This transfers shape only; it does not validate those
   // peaks, swept-wing stall, negative-alpha symmetry or deep-stall behavior.
@@ -268,21 +271,21 @@ export function aircraftAerodynamics(
     Math.cos(flow.beta) ** 2;
   const controlEffectiveness = 1 - 0.65 * separation; // Explicit engineering assumption, not measured tail blanketing.
   const pitchDamping =
-    design.id === "peregrine" || design.id === "stormbird"
+    design.id === "peregrine" || design.id === "tern" || design.id === "stormbird"
       ? interpolate(
           fighterAlphaDegrees,
           fighterPitchDamping,
           (alpha * 180) / Math.PI,
         )
       : m.pitchDamping;
-  const aspectRatio = g.span ** 2 / g.wingArea;
+  const aspectRatio = span ** 2 / g.wingArea;
   const mach =
     flow.speed /
     Math.sqrt(
       1.4 * 287.05 * (288.15 - 0.0065 * MathUtils.clamp(altitude, 0, 11000)),
     );
   const cd =
-    a.cd0 +
+    (a.cd0 - 0.012 * sweep) +
     cl ** 2 / (Math.PI * aspectRatio * a.efficiency) +
     a.gearDrag * MathUtils.clamp(config.gear, 0, 1) +
     a.flapDrag * flap ** 2 +
@@ -321,31 +324,31 @@ export function aircraftAerodynamics(
   const nominalTrimCL =
     (design.reference.mass * GRAVITY) /
     (0.5 * SEA_LEVEL_DENSITY * design.trimSpeed ** 2 * g.wingArea);
-  const trimAlpha = (nominalTrimCL - a.cl0) / a.liftSlope;
+  const trimAlpha = (nominalTrimCL - a.cl0) / liftSlope;
   const nominalMargin = (design.neutralPointZ - design.reference.cg.z) / c;
   // Whole-aircraft moment derivatives include the estimated tail contribution.
   // CG displacement changes lift's lever arm, without retuning the polar.
   const pitchCoefficient =
-    -a.liftSlope * nominalMargin * (alpha - trimAlpha) +
+    -liftSlope * nominalMargin * (alpha - trimAlpha) +
     (cl * (cg.z - design.reference.cg.z)) / c +
     pitchDamping * rates.x * c * rateScale +
     m.elevator * controls.pitch * controlEffectiveness;
   const yawCoefficient =
     m.yawStability * Math.sin(flow.beta) +
-    m.yawDamping * rates.y * g.span * rateScale -
+    m.yawDamping * rates.y * span * rateScale -
     m.rudder * controls.yaw * controlEffectiveness;
   const rollCoefficient =
     m.dihedral * Math.sin(flow.beta) +
-    m.rollDamping * rates.z * g.span * rateScale -
+    m.rollDamping * rates.z * span * rateScale -
     m.aileron *
       controls.roll *
       controlEffectiveness *
       (1 - (leftDamage + rightDamage) * 0.25);
   const moment = new Vector3(
     qS * c * pitchCoefficient,
-    qS * g.span * yawCoefficient,
-    qS * g.span * rollCoefficient +
-      (rightLift - leftLift) * g.span * 0.25 -
+    qS * span * yawCoefficient,
+    qS * span * rollCoefficient +
+      (rightLift - leftLift) * span * 0.25 -
       cg.x * lift,
   );
   return {
@@ -363,6 +366,8 @@ export function aircraftAerodynamics(
     positiveStall,
     negativeStall,
     separation,
+    liftSlope,
+    pitchMomentPerRate: qS * c * pitchDamping * c * rateScale,
     controlEffectiveness,
     stalled: Math.abs(alpha - attached) > 1e-8,
     staticMargin: (design.neutralPointZ - cg.z) / c,

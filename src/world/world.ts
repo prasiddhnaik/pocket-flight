@@ -2,6 +2,7 @@ import * as T from "three";
 import { ObstacleIndex, type CollisionObstacles } from "../flight/obstacle-index";
 import { villageRoof, hangarRoof, groundPath, palmGeometry, waveNormals } from "./scenery-geometry";
 import { makeTerrainMaterial } from "./terrain-material";
+import { nimitz, type DeckMotion, type WirePose } from "./nimitz-layout";
 import { loadRangeHeights, rangeLayout, rangeSurface } from "./range-island";
 import { addEnvironmentAssets, type VillageSite, type HangarSite, type LandmarkSite } from "./environment-assets";
 import type { TreeSite } from "./tree-field";
@@ -18,6 +19,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { releaseAfterUpload } from "./texture-memory";
 import {
   terrainHeight,
+  onShortFinal,
   runways,
   runwayLocal,
   random,
@@ -241,6 +243,7 @@ export function makeWorld(
       waves: { value: oceanWaves },
       heightmap: { value: heightmap },
       rangeMap: { value: rangeMap },
+      ship: { value: new T.Vector2(nimitz.x, nimitz.z) },
       rangeArea: { value: new T.Vector3(rangeLayout.centre.x, rangeLayout.centre.z, rangeLayout.size) },
       night: { value: 0 },
       fogColor: { value: scene.background },
@@ -257,7 +260,7 @@ export function makeWorld(
       }`,
     fragmentShader: `
  #include <logdepthbuf_pars_fragment>
- uniform float time; uniform sampler2D waves; uniform sampler2D heightmap; uniform sampler2D rangeMap; uniform vec3 rangeArea; uniform float night; uniform vec3 fogColor; varying vec3 vWorld;
+ uniform vec2 ship; uniform float time; uniform sampler2D waves; uniform sampler2D heightmap; uniform sampler2D rangeMap; uniform vec3 rangeArea; uniform float night; uniform vec3 fogColor; varying vec3 vWorld;
  void main(){vec2 p=vWorld.xz;vec2 uv=p/2800.+.5;float h=texture2D(heightmap,clamp(uv,0.,1.)).r*320.-45.; if(abs(p.x)>1400.||abs(p.y)>1400.)h=-45.;vec2 ruv=(p-rangeArea.xy)/rangeArea.z+.5;if(ruv.x>0.&&ruv.y>0.&&ruv.x<1.&&ruv.y<1.)h=texture2D(rangeMap,ruv).r*320.-45.;float depth=max(0.,-h);
  vec3 shallow=vec3(.055,.24,.20),deep=vec3(.012,.055,.082);vec3 color=mix(shallow,deep,smoothstep(0.,34.,depth));
  // Three scales at unrelated angles, so no grid can line up. Mipmaps fade each to flat water
@@ -279,6 +282,17 @@ export function makeWorld(
  color+=vec3(.3,.27,.2)*highlight*mix(1.,.28,smoothstep(120.,800.,length(cameraPosition-vWorld)));
  float fresnel=pow(1.-max(0.,dot(view,normal)),5.);
  color=mix(color,vec3(.20,.28,.33),fresnel*.65);
+ // Local wave wash and occlusion along the fixed carrier's waterline.
+ vec2 hull=p-ship;
+ if(abs(hull.x)<52. && abs(hull.y)<190.) {
+   float beam=20.4-20.*pow(clamp((-hull.y-35.)/121.,0.,1.),1.85)
+                  -9.4*pow(clamp((hull.y-92.)/69.,0.,1.),2.4);
+   float d=max(abs(hull.x)-beam, max(-156.-hull.y,hull.y-161.));
+   float wash=d+(chop.b-.5)*2.8+(swell.b-.5)*4.2;
+   float froth=smoothstep(.36,.73,chop.b*.6+ripple.b*.4+.09*sin(d*1.9+time*1.4));
+   color*=.55+.45*smoothstep(.3,16.,wash);
+   color=mix(color,vec3(.42,.64,.65),froth*(1.-smoothstep(.1,4.2,wash))*.74);
+ }
  color*=mix(1.,.29,night);float fog=smoothstep(1500.,6000.,length(p-cameraPosition.xz));
  #include <logdepthbuf_fragment>
  gl_FragColor=vec4(color,1.);
@@ -294,7 +308,7 @@ export function makeWorld(
   ocean.castShadow = false;
   ocean.receiveShadow = false;
   // Airfields: textured markings, edge lights, apron, hangars, and wind indicators.
-  const windsocks: T.Group[] = [];
+  const windsocks: { flag: T.Group; heading: number }[] = [];
   for (const [index, r] of runways.entries()) {
     const g = new T.Group();
     g.position.set(r.x, r.y + 0.22, r.z);
@@ -439,7 +453,8 @@ export function makeWorld(
     const flag = new T.Group();
     flag.position.y = 9;
     sock.add(flag);
-    windsocks.push(flag);
+    flag.name = `${r.name} windsock`;
+    windsocks.push({ flag, heading: r.heading });
     for (let i = 0; i < 6; i++) {
       const tube = mesh(
         new T.CylinderGeometry(
@@ -473,7 +488,8 @@ export function makeWorld(
   const dummy = new T.Object3D();
   const palmSites: TreeSite[] = [];
   let count = 0;
-  for (let attempt = 0; attempt < 10000 && count < 250; attempt++) {
+  // Leave the seeded stream intact when clearing the landing corridors.
+  for (let attempt = 0, sites = 0; attempt < 10000 && sites < 250; attempt++) {
     const x = (rng() - 0.5) * 2100,
       z = (rng() - 0.5) * 2100,
       h = terrainHeight(x, z);
@@ -489,6 +505,8 @@ export function makeWorld(
     dummy.position.set(x, h, z);
     dummy.rotation.y = rng() * Math.PI * 2;
     dummy.scale.setScalar(0.75 + rng() * 0.8);
+    sites++;
+    if (onShortFinal(x, z)) continue;
     dummy.updateMatrix();
     trunks.setMatrixAt(count, dummy.matrix);
     leaves.setMatrixAt(count, dummy.matrix);
@@ -501,7 +519,7 @@ export function makeWorld(
       yaw: dummy.rotation.y,
       stretch: 1,
       // Not from the shared stream, for the same reason as the apron's speckle.
-      shade: 0.84 + ((count * 0.618) % 1) * 0.3,
+      shade: 0.84 + (((sites - 1) * 0.618) % 1) * 0.3,
     });
     obstacles.push({
       x,
@@ -534,7 +552,7 @@ export function makeWorld(
   scene.add(crowns);
   crowns.castShadow = true;
   count = 0;
-  for (let attempt = 0; attempt < 9000 && count < 650; attempt++) {
+  for (let attempt = 0, sites = 0; attempt < 9000 && sites < 650; attempt++) {
     const x = (rng() - 0.5) * 1600,
       z = (rng() - 0.5) * 1600,
       h = terrainHeight(x, z);
@@ -553,17 +571,17 @@ export function makeWorld(
     const s = 3 + rng() * 6;
     dummy.scale.set(s, s * 0.85, s * 0.9);
     dummy.rotation.set(rng(), rng() * 6, 0);
+    const shade = new T.Color().setHSL(
+      0.28 + rng() * 0.055,
+      0.22 + rng() * 0.12,
+      0.26 + rng() * 0.1,
+    );
+    sites++;
+    if (onShortFinal(x, z)) continue;
     dummy.updateMatrix();
     crowns.setMatrixAt(count, dummy.matrix);
     obstacles.push({ x, y: h + s * 1.5, z, radius: s * 0.65, label: "tree" });
-    crowns.setColorAt(
-      count,
-      new T.Color().setHSL(
-        0.28 + rng() * 0.055,
-        0.22 + rng() * 0.12,
-        0.26 + rng() * 0.1,
-      ),
-    );
+    crowns.setColorAt(count, shade);
     count++;
   }
   crowns.count = count;
@@ -810,6 +828,9 @@ export function makeWorld(
     get collisionObstacles() { return collisionObstacles; },
     sun,
     ready,
+    updateCarrier(focus: T.Vector3, motion?: DeckMotion, wire?: WirePose) {
+      environment?.updateCarrier(focus, lastTime, motion, wire);
+    },
     /** Centres the shadow map on the aircraft, on whole texels so shadow edges don't crawl. */
     focusSun(focus: T.Vector3) {
       const texel = (2 * SHADOW_REACH) / sun.shadow.mapSize.x,
@@ -821,7 +842,7 @@ export function makeWorld(
         .addScaledVector(SUN_ALONG, Math.round(b / texel) * texel - b);
       sun.position.copy(sun.target.position).add(SUN_OFFSET);
     },
-    update(time: number, night: boolean) {
+    update(time: number, night: boolean, wind?: T.Vector3) {
       // Fade by elapsed time, not per frame: the same 0.022-per-frame feel at 60 FPS at any frame rate.
       if (time < lastTime) nightValue = night ? 1 : 0;
       nightValue = T.MathUtils.damp(nightValue, night ? 1 : 0, 1.335, time - lastTime);
@@ -836,9 +857,11 @@ export function makeWorld(
       starMat.opacity = nightValue;
       (scene.background as T.Color).lerpColors(daySky, nightSky, nightValue);
       (scene.fog as T.FogExp2).color.lerpColors(dayFog, nightFog, nightValue);
-      for (const flag of windsocks) {
-        flag.rotation.y = -0.5 + Math.sin(time * 0.5) * 0.15;
-        flag.rotation.z = Math.sin(time * 2.8) * 0.06;
+      for (const { flag, heading } of windsocks) {
+        // Cloth extends along local +X, downwind. Subtract the field's own rotation.
+        const strength = wind ? T.MathUtils.smoothstep(Math.hypot(wind.x, wind.z), 0, 7) : 1;
+        flag.rotation.y = (wind ? Math.atan2(-wind.z, wind.x) : -0.5 + Math.sin(time * 0.5) * 0.15) - heading;
+        flag.rotation.z = -1.3 * (1 - strength) + Math.sin(time * 2.8) * 0.06;
       }
       for (const b of boats) {
         const a = b.angle + time * b.speed;

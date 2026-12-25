@@ -182,6 +182,19 @@ export class Explosions {
     this.scorches.count = Math.min(SCORCH, this.scorches.count + 1);
     this.scorches.instanceMatrix.needsUpdate = true;
   }
+  vapour(tip: T.Vector3, velocity: T.Vector3, dt: number) {
+    // Fill the distance between samples even on a 15 Hz replay. The caller
+    // supplies a temporary tip position, which the particle pool copies.
+    const count = Math.min(12, Math.ceil(velocity.length() * dt / 1.3));
+    for (let i = 0; i < count; i++) {
+      this.smoke.emit(tip, spread(0.3, 0), 0.52, 2.4, 4.8, "#f2faff", 0.17);
+      tip.addScaledVector(velocity, -dt / count);
+    }
+  }
+  flare(point: T.Vector3) {
+    this.fire.emit(point, new T.Vector3(), 0.24, 3.5, 0.45, "#ffdb91", 1);
+    this.smoke.emit(point, spread(2, 0.1), 1.1, 0.6, 1.8, "#f8f1df", 0.48);
+  }
   /** Motor exhaust behind a round in flight. */
   trail(point: T.Vector3, missile: boolean) {
     this.smoke.emit(point, spread(2.5, 0.2), missile ? 2.2 : 1, 0.7, missile ? 4.5 : 2.6, "#d6d3cb", missile ? 0.55 : 0.34);

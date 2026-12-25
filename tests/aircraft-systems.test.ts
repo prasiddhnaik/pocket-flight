@@ -4,7 +4,7 @@ import { aircraftDesign } from "../src/aircraft/aircraft-design";
 
 test("Every aircraft has its own installed hardware and sufficient conceptual electrical capacity", () => {
   expect(new Set(Object.values(aircraftSystems).map((s) => s.model)).size).toBe(
-    6,
+    Object.keys(aircraftSystems).length,
   );
   for (const s of Object.values(aircraftSystems)) {
     expect(s.generatorCount * s.generatorWatts).toBeGreaterThan(s.peakWatts);

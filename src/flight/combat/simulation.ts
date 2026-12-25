@@ -33,6 +33,7 @@ export type CombatTarget = {
   /** Air dummies fly this circuit. */
   orbit?: TargetOrbit;
   velocity?: Vector3;
+  bank?: number;
 };
 export type WeaponPose = {
   position: Vector3;
@@ -49,6 +50,7 @@ export type Ordnance = {
   damage: number;
   lifetime: number;
 };
+export type VisibleRound = Pick<Ordnance, "id" | "position" | "velocity" | "kind">;
 export type Station = {
   hardpoint: Hardpoint;
   store: string;
@@ -79,11 +81,13 @@ export function lockCandidate(
   pose: WeaponPose,
   targets: readonly CombatTarget[],
   tracking: string | null = null,
+  designated?: string,
 ) {
   const forward = FORWARD.clone().applyQuaternion(pose.quaternion);
   let best: CombatTarget | null = null;
   let bestAim = SEEKER_CONE;
   for (const target of targets) {
+    if (designated && target.id !== designated) continue;
     if (target.kind !== "air" || target.health <= 0) continue;
     const delta = target.position.clone().sub(pose.position);
     const range = delta.length();
@@ -164,6 +168,10 @@ export class RearmCrew {
   progress = 0;
   private airborne = 0;
   private flown = false;
+  /** Short hops do not qualify. Service ends as soon as the crew reloads. */
+  get eligible() {
+    return this.flown;
+  }
   /** Returns true on the step the aircraft is rearmed. */
   step(dt: number, speed: number, grounded: boolean, pavement: boolean) {
     this.airborne = grounded ? 0 : this.airborne + dt;
@@ -183,9 +191,15 @@ export class RearmCrew {
 export class CombatSimulation {
   readonly stations: Station[];
   projectiles: Ordnance[] = [];
+  // Incoming missiles and decoys share trail rendering and tape encoding.
+  extras: VisibleRound[] = [];
+  get visibleRounds(): readonly VisibleRound[] {
+    return this.extras.length ? [...this.projectiles, ...this.extras] : this.projectiles;
+  }
   hits = 0;
   destroyed = 0;
   lock: string | null = null;
+  designated?: string;
   lockTime = 0;
   private time = 0;
   private sequence = 0;
@@ -308,7 +322,7 @@ export class CombatSimulation {
         target.respawn = Math.max(0, target.respawn - STEP);
         if (target.respawn === 0) target.health = target.maxHealth ?? 3;
       }
-      const candidate = lockCandidate(pose, this.targets, this.lock)?.id ?? null;
+      const candidate = lockCandidate(pose, this.targets, this.lock, this.designated)?.id ?? null;
       this.lockTime =
         candidate && candidate === this.lock
           ? Math.min(LOCK_TIME, this.lockTime + STEP)

@@ -16,7 +16,10 @@ export type InputHost = {
   restart(): void;
   toggleAudio(): void;
   toggleGear(): void;
+  toggleHook(): void;
   cycleFlaps(): void;
+  playTern?(sequence: boolean): void;
+  interceptAction?(code: string): void;
   adjustTrim(change: number): void;
   /** Window lost focus: release keys and held weapons, pause play. */
   blur(): void;
@@ -31,10 +34,13 @@ const BROWSER_KEYS = new Set([
 
 export function readControls(keys: Set<string>, touch: TouchAxes): Controls {
   const k = (...codes: string[]) => (codes.some((c) => keys.has(c)) ? 1 : 0);
+  const sensitivity = keys.has("KeyX") ? 0.25 : 1;
+  const axis = (keyboard: number, analog: number) =>
+    T.MathUtils.clamp(keyboard * sensitivity + analog, -1, 1);
   return {
-    pitch: k("ArrowDown", "KeyS") - k("ArrowUp", "KeyW") + touch.pitch,
-    roll: k("ArrowRight", "KeyD") - k("ArrowLeft", "KeyA") + touch.roll,
-    yaw: k("KeyE") - k("KeyQ") + touch.yaw,
+    pitch: axis(k("ArrowDown", "KeyS") - k("ArrowUp", "KeyW"), touch.pitch),
+    roll: axis(k("ArrowRight", "KeyD") - k("ArrowLeft", "KeyA"), touch.roll),
+    yaw: axis(k("KeyE") - k("KeyQ"), touch.yaw),
     throttle:
       k("ShiftLeft", "ShiftRight", "Equal") -
       k("ControlLeft", "ControlRight", "Minus"),
@@ -64,7 +70,7 @@ export class GameInput {
   private keydown = (e: KeyboardEvent) => {
     const host = this.host;
     if (
-      document.querySelector('[role="dialog"]') ||
+      document.querySelector('[role="dialog"], dialog[open]') ||
       (e.target as HTMLElement)?.closest("input,textarea,select")
     )
       return;
@@ -73,10 +79,13 @@ export class GameInput {
       if (e.code === "Escape" || e.code === "KeyP") host.stopReplay();
       return;
     }
-    if (e.code === "BracketLeft") host.adjustTrim(-0.02);
-    if (e.code === "BracketRight") host.adjustTrim(0.02);
+    const trimStep = host.keys.has("KeyX") ? 0.005 : 0.02;
+    if (e.code === "BracketLeft") host.adjustTrim(-trimStep);
+    if (e.code === "BracketRight") host.adjustTrim(trimStep);
     host.keys.add(e.code);
     if (e.repeat) return;
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyT" || e.code === "KeyV"))
+      host.interceptAction?.(e.code);
     if (e.code === "Escape" || e.code === "KeyP") {
       if (host.mode === "playing") host.pause();
       else if (host.mode === "paused") host.resume();
@@ -86,7 +95,10 @@ export class GameInput {
     if (e.code === "KeyR" && host.mode !== "menu") host.restart();
     if (e.code === "KeyM") host.toggleAudio();
     if (e.code === "KeyG") host.toggleGear();
+    if (e.code === "KeyH") host.toggleHook();
     if (e.code === "KeyF") host.cycleFlaps();
+    if (!e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyL" || e.code === "KeyV"))
+      host.playTern?.(e.code === "KeyV");
   };
   private keyup = (e: KeyboardEvent) => {
     this.host.keys.delete(e.code);

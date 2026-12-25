@@ -20,7 +20,7 @@ const configurations = {
   landing: "Landing",
   inspect: "Inspect",
 };
-const ranges: PreviewRange[] = ["power", "roll", "pitch", "yaw", "flaps", "fuelLevel"];
+const ranges: PreviewRange[] = ["power", "roll", "pitch", "yaw", "flaps", "sweep", "fuelLevel"];
 const toggles: PreviewToggle[] = ["gear", "canopy", "burner", "airbrake", "fuelSystem"];
 const axes = ["roll", "pitch", "yaw"] as const;
 const setButton = (key: PreviewRange, value: number, label: string) =>
@@ -32,7 +32,7 @@ const range = (
   high: string,
   signed = false,
 ) => `
-  <div class="system-range" ${key === "flaps" ? 'data-capability="flaps"' : ""}>
+  <div class="system-range" ${key === "flaps" || key === "sweep" ? `data-capability="${key}"` : ""}>
     <div class="range-heading"><label for="${key}">${label}</label><label class="percent-input"><input id="${key}-number" type="number" min="${signed ? -100 : 0}" max="100" step="1" value="0" aria-label="${label} percentage"><span>%</span></label></div>
     <input id="${key}" type="range" min="${signed ? -100 : 0}" max="100" step="1" value="0" aria-label="${label}" aria-describedby="${key}-directions">
     <div class="range-directions" id="${key}-directions"><span>${low}</span>${signed ? setButton(key, 0, "Center") : ""}<span>${high}</span></div>
@@ -47,6 +47,7 @@ export function mountAircraftSystems(
   root: HTMLFieldSetElement,
   options: {
     paint: number;
+    spinButton: HTMLButtonElement;
     onPaint: (paint: number) => void;
     onReset: () => void;
   },
@@ -71,12 +72,13 @@ export function mountAircraftSystems(
       ${range("yaw", "Rudder", "Left", "Right", true)}
     </section>
     <section class="systems-group"><h2>Airframe</h2>${range("flaps", "Flaps", "Retracted", "Full extension")}
+      ${range("sweep", "Wing sweep", "Forward · 20°", "Swept · 68°")}
       ${toggle("gear", "Landing gear", "Retracted", "Down")}
       <p id="fixed-gear-note" class="system-note">Fixed landing gear · always down</p>
       ${toggle("canopy", "Canopy", "Closed", "Open")}
       <p id="canopy-note" class="system-note">Opening the canopy stops the engine. Adding power closes it.</p>
       ${toggle("airbrake", "Speedbrake", "Retracted", "Deployed")}
-      <dl class="system-positions" aria-label="Current system positions"><div data-capability="flaps"><dt>FLAPS</dt><dd id="flaps-position">0%</dd></div><div data-capability="gear"><dt>GEAR</dt><dd id="gear-position">Down</dd></div><div data-capability="canopy"><dt>CANOPY</dt><dd id="canopy-position">Closed</dd></div><div data-capability="airbrake"><dt>SPEEDBRAKE</dt><dd id="airbrake-position">Retracted</dd></div></dl>
+      <dl class="system-positions" aria-label="Current system positions"><div data-capability="flaps"><dt>FLAPS</dt><dd id="flaps-position">0%</dd></div><div data-capability="sweep"><dt>SWEEP</dt><dd id="sweep-position">20°</dd></div><div data-capability="gear"><dt>GEAR</dt><dd id="gear-position">Down</dd></div><div data-capability="canopy"><dt>CANOPY</dt><dd id="canopy-position">Closed</dd></div><div data-capability="airbrake"><dt>SPEEDBRAKE</dt><dd id="airbrake-position">Retracted</dd></div></dl>
     </section>
     <section class="systems-group" data-capability="fuelSystem"><h2>Wing fuel</h2>
       ${toggle("fuelSystem", "Fuel system", "Hidden", "Shown")}
@@ -132,9 +134,15 @@ export function mountAircraftSystems(
     $("configuration-name").textContent =
       configuration === "custom" ? "Custom" : configurations[configuration];
   }
+  const spinButtons = [$<HTMLButtonElement>("gun"), options.spinButton];
+  function setSpinning(active: boolean) {
+    if (active && (root.disabled || !previewCapabilities(id).cannon)) return;
+    state.firing = active;
+    for (const button of spinButtons)
+      button.setAttribute("aria-pressed", String(active));
+  }
   function releaseGun() {
-    state.firing = false;
-    $("gun").setAttribute("aria-pressed", "false");
+    setSpinning(false);
   }
   function reset() {
     state = initialPreviewSettings();
@@ -210,43 +218,23 @@ export function mountAircraftSystems(
     () => options.onPaint(Number($<HTMLSelectElement>("paint").value)),
     on,
   );
-  function holdGun() {
-    if (root.disabled || !previewCapabilities(id).cannon) return;
-    state.firing = true;
-    $("gun").setAttribute("aria-pressed", "true");
-  }
-  $("gun").addEventListener(
-    "pointerdown",
-    (event) => {
+  for (const button of spinButtons) {
+    button.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
-      $("gun").setPointerCapture(event.pointerId);
-      holdGun();
-    },
-    on,
-  );
-  $("gun").addEventListener(
-    "keydown",
-    (event) => {
+      button.setPointerCapture(event.pointerId);
+      setSpinning(true);
+    }, on);
+    button.addEventListener("keydown", (event) => {
       if (event.key !== " " && event.key !== "Enter") return;
       event.preventDefault();
-      holdGun();
-    },
-    on,
-  );
-  $("gun").addEventListener(
-    "keyup",
-    (event) => {
+      setSpinning(true);
+    }, on);
+    button.addEventListener("keyup", (event) => {
       if (event.key === " " || event.key === "Enter") releaseGun();
-    },
-    on,
-  );
-  for (const event of [
-    "pointerup",
-    "pointercancel",
-    "lostpointercapture",
-    "blur",
-  ] as const)
-    $("gun").addEventListener(event, releaseGun, on);
+    }, on);
+    for (const event of ["pointerup", "pointercancel", "lostpointercapture", "blur"])
+      button.addEventListener(event, releaseGun, on);
+  }
   window.addEventListener("blur", releaseGun, on);
 
   function position(
@@ -292,6 +280,8 @@ export function mountAircraftSystems(
       $("engine-position").textContent = motion
         ? `Power ${Math.round(motion.rpm * 100)}%${previewCapabilities(id).burner ? (motion.burner > 0.05 ? " · Afterburner active" : state.burner ? " · Afterburner standby" : " · Afterburner disabled") : ""}`
         : `Propeller ${Math.round(aircraft.propellerMotion.snapshot().rpm).toLocaleString()} RPM`;
+      if (motion && "sweep" in motion)
+        $("sweep-position").textContent = `${Math.round(20 + 48 * Number(motion.sweep))}°`;
       $("flaps-position").textContent =
         `${Math.round((motion?.flaps ?? state.flaps) * 100)}%`;
       $("gear-position").textContent = position(

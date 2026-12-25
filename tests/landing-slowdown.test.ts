@@ -23,6 +23,7 @@ const topKnots: Record<AircraftId, number> = {
   peregrine: 436,
   stormbird: 439,
   f15c: 440,
+  tomcat: 444,
 };
 // Fast enough to fly clean, slow enough for full flaps: about 1.72 x clean stall.
 const flapKnots = {
@@ -31,9 +32,10 @@ const flapKnots = {
   peregrine: 132,
   stormbird: 136,
   f15c: 181,
+  tomcat: 150,
 };
-const flapped = ["heron", "aurelia", "peregrine", "stormbird", "f15c"] as const;
-const retractable: AircraftId[] = ["aurelia", "peregrine", "stormbird", "f15c"];
+const flapped = ["heron", "aurelia", "peregrine", "stormbird", "f15c", "tomcat"] as const;
+const retractable: AircraftId[] = ["aurelia", "peregrine", "stormbird", "f15c", "tomcat"];
 const everyAircraft = Object.keys(topKnots) as AircraftId[];
 
 function cruising(id: AircraftId, knots = topKnots[id] * 0.9, power = 0.5) {
@@ -285,10 +287,29 @@ describe("landing display in the HUD", () => {
   const flying = {
     mode: "playing", grounded: false, speed: 150, slowingToLand: true, speedBrake: 0, health: 100,
     time: 30, throttle: 0, altitude: 900, verticalSpeed: 0, heading: 0, gearPosition: 1, flapPosition: 1,
+    agl: 642, groundSpeed: 146, track: 14, fineControl: false, approach: null, engineOut: false, flightPath: null,
     fuel: 80, ring: 0, totalRings: 0, target: null, stall: false, hint: "", damage: { gear: 0, wing: 0, engine: 0, propeller: 0 },
     automaticConfiguration: true, elevatorTrim: 0, windSpeed: 0, windFrom: 0, wind: 0,
     instruments: { fuelFraction: 0.8, aoaDegrees: 5, aoaFraction: 0.2, enginePercent: 0, propRpm: 0, engine: { kind: "jet", percent: 0 } },
   } as unknown as Snapshot;
+  test("shows altitude and track, with no invalid numbers or stale guidance", () => {
+    const display = hud({ fineControl: true });
+    expect(display).not.toContain("NaN");
+    for (const value of ["MSL", "900", "AGL", "642", "GS", "146", "TRK", "014°", "FINE"])
+      expect(display).toContain(value);
+    expect(display).not.toContain("ON PATH");
+  });
+  test("the approach lights include a text cue and yield to the flare and gear check", () => {
+    const approach = { whiteLights: 2, correction: "CENTERED", flare: false, brakeEarly: false, gearUp: false };
+    const display = hud({ approach });
+    expect(display).toContain("ON PATH");
+    expect(display.match(/class="white"/g)).toHaveLength(2);
+    expect(hud({ approach: { ...approach, whiteLights: 1 } })).toContain("LOW");
+    expect(hud({ approach: { ...approach, whiteLights: 4 } })).toContain("HIGH");
+    expect(hud({ approach: { ...approach, flare: true } })).toContain("FLARE");
+    expect(hud({ approach: { ...approach, flare: true, gearUp: true } })).toContain("CHECK GEAR");
+    expect(hud({ approach: { ...approach, brakeEarly: true } }, "f15c")).toContain("Hold B for short field");
+  });
   test("shows the approach speed while slowing down in flight", () => {
     expect(hud({})).toContain("Slow to 89 kn");
   });

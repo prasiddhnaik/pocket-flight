@@ -9,6 +9,7 @@ for (const id of [
   "peregrine",
   "aurelia",
   "stormbird",
+  "tomcat",
 ] as AircraftId[]) {
   test(`${id}: Palm Bay departure clears the entire climb-out at dispatch weight`, () => {
     for (const hz of [30, 60, 120])

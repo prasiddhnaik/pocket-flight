@@ -1,9 +1,12 @@
+import type { DeckMotion, WirePose } from "./nimitz-layout";
+import { createNimitz, carrierObstacles } from "./nimitz";
 import * as T from "three";
 import { addRangeScenery } from "./range-scenery";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { compactSceneryTextures } from "./texture-memory";
 import {
   random,
+  onShortFinal,
   terrainHeight,
   terrainSurfaceHeight,
   runways,
@@ -67,7 +70,7 @@ export function clearScenery(group: T.Object3D) {
     materials = new Set<T.Material>(),
     textures = new Set<T.Texture>();
   group.traverse((o) => {
-    if (!(o instanceof T.Mesh)) return;
+    if (!(o instanceof T.Mesh || o instanceof T.Points)) return;
     geometries.add(o.geometry);
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       materials.add(m);
@@ -308,6 +311,7 @@ export function addEnvironmentAssets(
   palms: TreeSite[] = [],
 ) {
   let treeField: TreeField | null = null;
+  let carrier: ReturnType<typeof createNimitz> | undefined;
   const root = new T.Group();
   root.name = "Blender coastal scenery";
   scene.add(root);
@@ -368,6 +372,12 @@ export function addEnvironmentAssets(
         root.userData.cloudMaterial = material;
       }),
     addRangeScenery(root, land),
+    new T.TextureLoader().loadAsync("/assets/range/nimitz-deck.webp").then((deck) => {
+      if (disposed) return deck.dispose();
+      carrier = createNimitz(deck);
+      root.add(carrier.group);
+      obstacles.push(...carrierObstacles());
+    }),
     load("palm-bay-terrain").then((model) => {
       if (disposed) return;
       model.updateMatrixWorld(true);
@@ -503,6 +513,9 @@ export function addEnvironmentAssets(
   });
   return {
     ready,
+    updateCarrier(focus: T.Vector3, time: number, motion?: DeckMotion, wire?: WirePose) {
+      carrier?.update(focus, time, motion, wire);
+    },
     dispose() {
       disposed = true;
       treeField?.dispose();
@@ -543,9 +556,12 @@ export function plantForest(obstacles: Obstacle[]) {
         : h < 120
           ? roll < 0.2 ? "broadleaf" : roll < 0.65 ? "round" : "tall"
           : roll < 0.12 ? "round" : "tall";
-    sites.push({ kind, x, y: h, z, scale, yaw: rng() * Math.PI * 2, stretch: 0.88 + rng() * 0.3, shade: 0.82 + rng() * 0.3 });
-    obstacles.push({ x, z, y: h + 3.4 * scale, radius: 1.3, label: "tree" });
+    const site = { kind, x, y: h, z, scale, yaw: rng() * Math.PI * 2, stretch: 0.88 + rng() * 0.3, shade: 0.82 + rng() * 0.3 };
+    // Consume the same seeded placements so distant scenery stays put.
     trees++;
+    if (onShortFinal(x, z)) continue;
+    sites.push(site);
+    obstacles.push({ x, z, y: h + 3.4 * scale, radius: 1.3, label: "tree" });
   }
   // Undergrowth gathers where the trees are, so the forest reads as thick from low level.
   let shrubs = 0;

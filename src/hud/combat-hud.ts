@@ -4,10 +4,12 @@ import type { WeaponKind } from "../flight/combat/loadout";
 
 const LOCK_COLOUR = "#ff5a4d";
 const GROUND_LABEL_RANGE = 800;
+const LABEL_WIDTH = 136;
 
 export class CombatHud {
   private root = document.createElement("div");
   private status = document.createElement("div");
+  private sights = document.createElement("div");
   private markers = document.createElement("div");
   private buttons: HTMLButtonElement[] = [];
   private aim = document.createElement("div");
@@ -21,22 +23,14 @@ export class CombatHud {
       position: "absolute",
       inset: "0",
       pointerEvents: "none",
-      zIndex: "7",
+      zIndex: "1",
       color: "#fff0c7",
       font: "12px system-ui",
       display: "none",
     });
-    Object.assign(this.status.style, {
-      position: "absolute",
-      top: "200px",
-      left: "16px",
-      padding: "8px 12px",
-      borderRadius: "6px",
-      background: "#101b22cc",
-      textAlign: "center",
-      width: "min(420px, calc(100% - 32px))",
-      whiteSpace: "pre-line",
-    });
+    const panel = document.createElement("section");
+    panel.className = "combat-panel";
+    panel.setAttribute("aria-label", "Weapons");
     this.status.setAttribute("role", "status");
     this.status.setAttribute("aria-live", "polite");
     Object.assign(this.aim.style, {
@@ -72,33 +66,14 @@ export class CombatHud {
     this.seeker.dataset.combatSeeker = "true";
     this.box.dataset.combatLockBox = "true";
     this.pipper.dataset.combatPipper = "true";
-    this.root.append(this.status, this.markers, this.seeker, this.box, this.pipper, this.aim);
+    this.sights.append(this.markers, this.seeker, this.box, this.pipper, this.aim);
+    this.root.append(this.sights);
     const controls = document.createElement("div");
-    Object.assign(controls.style, {
-      position: "absolute",
-      bottom: "250px",
-      right: "16px",
-      display: "flex",
-      gap: "8px",
-      pointerEvents: "auto",
-    });
-    for (const kind of ["rocket", "missile", "gun"] as const) {
+    controls.className = "combat-controls";
+    for (const [kind, label] of [["rocket", "Rocket · K"], ["missile", "Missile · L"], ["gun", "Gun · J"]] as const) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent =
-        kind === "rocket"
-          ? "Rocket · K"
-          : kind === "missile"
-            ? "Missile · L"
-            : "Gun · J";
-      Object.assign(button.style, {
-        padding: "10px",
-        border: "1px solid #f2d79c",
-        borderRadius: "5px",
-        background: "#17232de6",
-        color: "#fff0c7",
-        touchAction: "none",
-      });
+      button.textContent = label;
       button.onpointerdown = (event) => {
         event.stopPropagation();
         button.setPointerCapture(event.pointerId);
@@ -128,7 +103,8 @@ export class CombatHud {
       this.buttons.push(button);
       controls.append(button);
     }
-    this.root.append(controls);
+    panel.append(this.status, controls);
+    this.root.append(panel);
     container.append(this.root);
   }
   pressed(kind: WeaponKind | "gun") {
@@ -152,7 +128,10 @@ export class CombatHud {
     rocketImpact: Vector3 | null,
     feedback: string,
     rearming: number,
+    interceptReload?: number,
   ) {
+    const intercept = interceptReload !== undefined;
+    this.root.classList.toggle("intercept-hud", intercept);
     this.root.style.display = visible ? "block" : "none";
     if (!visible || !simulation) {
       this.suspend();
@@ -169,47 +148,66 @@ export class CombatHud {
           ? `ACQUIRING ${Math.round((simulation.lockTime / LOCK_TIME) * 100)}%`
           : "SEARCHING";
     const tracking = simulation.projectiles.filter((round) => round.kind === "missile" && round.target).length;
-    const advice = rearming
+    const advice = interceptReload
+      ? `MISSILES RELOADING · ${Math.ceil(interceptReload)} S` : rearming
       ? `REARMING ${rearming}s · hold the brakes`
-      : !missiles && !rockets && !ammunition
-        ? "WINCHESTER · land and stop on a runway to rearm"
-        : "Land and stop on a runway to rearm";
+      : !intercept && !missiles && !rockets && !ammunition
+        ? "EMPTY · Stop on a runway to rearm"
+        : `HITS ${simulation.hits} · DESTROYED ${simulation.destroyed}`;
     const gun = ammunition === null ? "" : `GUN ${ammunition} · `;
-    const label = `WEAPONS SANDBOX · ${gun}ROCKET ${rockets} · MISSILE ${missiles}\nHITS ${simulation.hits} · DESTROYED ${simulation.destroyed} · SEEKER ${seeker}${tracking ? ` · ${tracking} TRACKING` : ""}\n${feedback || advice}`;
+    const label = `${gun}ROCKET ${rockets} · MISSILE ${missiles}\nSEEKER ${seeker}${tracking ? ` · ${tracking} TRACKING` : ""}\n${feedback || advice}`;
     if (this.status.textContent !== label) this.status.textContent = label;
     this.buttons[2].disabled = ammunition === null || ammunition === 0;
     this.buttons[0].disabled = rockets === 0;
     this.buttons[1].disabled = missiles === 0 || !locked;
+    this.sights.hidden = !aim;
+    if (!aim) return;
     const place = (point: Vector3) => {
       const projected = point.clone().project(camera);
       if (projected.z < -1 || projected.z > 1) return null;
       return { x: (projected.x + 1) * 50, y: (1 - projected.y) * 50, ndc: projected };
     };
-    this.markers.replaceChildren(
-      ...simulation.targets
-        .filter((target) => target.health > 0)
-        .flatMap((target) => {
-          const at = place(target.position);
-          if (!at || Math.abs(at.ndc.x) > 1 || Math.abs(at.ndc.y) > 1) return [];
-          const range = target.position.distanceTo(position);
-          if (target.kind === "ground" && range > GROUND_LABEL_RANGE) return [];
-          const marker = document.createElement("div");
-          marker.dataset.combatTarget = target.id;
-          const selected = target.id === simulation.lock;
-          marker.textContent = `${target.kind === "air" ? "DRONE" : (target.model ?? "GROUND").toUpperCase()} ${Math.round(range)}m · ${target.health}/${target.maxHealth ?? 3}`;
-          Object.assign(marker.style, {
-            position: "absolute",
-            left: `${at.x}%`,
-            top: `${at.y}%`,
-            transform: "translate(-50%, 22px)",
-            color: selected && locked ? LOCK_COLOUR : target.kind === "ground" ? "#ffba6b" : "#9eeaff",
-            background: "#101820a0",
-            padding: "2px 4px",
-            whiteSpace: "nowrap",
-          });
-          return [marker];
-        }),
-    );
+    const width = this.root.clientWidth, height = this.root.clientHeight;
+    const contacts = simulation.targets.flatMap((target) => {
+      if (target.health <= 0) return [];
+      const at = place(target.position);
+      if (!at || Math.abs(at.ndc.x) > 1 || Math.abs(at.ndc.y) > 1) return [];
+      const range = target.position.distanceTo(position);
+      if (target.kind === "ground" && range > GROUND_LABEL_RANGE) return [];
+      return [{ target, range, at, selected: target.id === (simulation.designated ?? simulation.lock) }];
+    });
+    // Keep the lock and nearest labels readable. Clustered targets retain a
+    // small square at their real position even when there is no room for text.
+    contacts.sort((a, b) => Number(b.selected) - Number(a.selected) || a.range - b.range);
+    const labels: { x: number; y: number }[] = [];
+    for (const [i, { target, range, at, selected }] of contacts.entries()) {
+      let marker = this.markers.children.item(i) as HTMLDivElement | null;
+      if (!marker) {
+        marker = document.createElement("div");
+        marker.append(document.createElement("span"));
+        this.markers.append(marker);
+      }
+      marker.dataset.combatTarget = target.id;
+      marker.className = selected ? "combat-target selected" : "combat-target";
+      marker.classList.toggle("tracked", simulation.lock === target.id && missiles > 0);
+      marker.style.left = `${at.x}%`;
+      marker.style.top = `${at.y}%`;
+      marker.style.color = selected && locked ? (intercept ? "#ff9187" : LOCK_COLOUR) : (intercept && selected) || target.kind === "ground" ? "#ffcf70" : "#9eeaff";
+      const label = marker.firstElementChild as HTMLSpanElement;
+      const centre = at.x * width / 100, top = at.y * height / 100;
+      const x = Math.max(LABEL_WIDTH / 2, Math.min(width - LABEL_WIDTH / 2, centre));
+      const above = top > height - 50 || (selected && top > 65);
+      const y = top + (above ? -1 : 1) * (selected ? 52 : 26);
+      label.hidden = labels.some((p) => Math.abs(x - p.x) < LABEL_WIDTH && Math.abs(y - p.y) < 24);
+      if (label.hidden) continue;
+      labels.push({ x, y });
+      label.style.left = `${x - centre}px`;
+      label.style.top = `${y - top}px`;
+      const name = intercept ? target.id : target.kind === "air" ? "DRONE" : (target.model ?? "GROUND").toUpperCase();
+      const text = `${name} ${Math.round(range)}m · ${target.health}/${target.maxHealth ?? 3}`;
+      if (label.textContent !== text) label.textContent = text;
+    }
+    while (this.markers.childElementCount > contacts.length) this.markers.lastElementChild?.remove();
     // Target box: closes in on the drone as the seeker settles, then turns red.
     const held = simulation.lock ? simulation.targets.find((target) => target.id === simulation.lock) : null;
     const boxAt = held && missiles ? place(held.position) : null;
@@ -236,7 +234,6 @@ export class CombatHud {
       this.aim.style.top = `${aimAt.y}%`;
       const edgeAt = seekerEdge && place(seekerEdge);
       if (edgeAt && missiles) {
-        const width = this.root.clientWidth || 1, height = this.root.clientHeight || 1;
         const radius = Math.hypot(((edgeAt.x - aimAt.x) / 100) * width, ((edgeAt.y - aimAt.y) / 100) * height);
         Object.assign(this.seeker.style, {
           display: "block",

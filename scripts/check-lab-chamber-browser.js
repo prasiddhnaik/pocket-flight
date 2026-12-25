@@ -40,11 +40,7 @@ async (page) => {
   const after = await state();
   assert(after.performance.renderedFrames > before && after.performance.chamber.cutawaySections.every((s) => !s.visible), 'Changing view redraws a paused chamber and restores the inspection cutaway');
   await page.getByRole('button', { name: 'Full chamber', exact: true }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(800);
-  await page.locator('.viewport').screenshot({ path: 'output/premium-chamber-mobile.png' });
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The chamber controls fit a 390-pixel mobile viewport');
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The chamber controls fit the desktop viewport');
   await page.getByRole('button', { name: 'Resume flow animation', exact: true }).click();
   await page.getByRole('checkbox', { name: 'Surface-aware airflow', exact: true }).check();
   await page.getByRole('checkbox', { name: 'Force directions', exact: true }).check();

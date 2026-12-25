@@ -26,6 +26,7 @@ export type JetInput = {
   speed: number;
   damage: number;
   contrails: boolean;
+  sweep?: number;
   gearPosition?: number;
   gearSteering?: number;
   groundSpeed?: number;
@@ -146,7 +147,7 @@ export class JetMotion {
   touchdownAge = 10;
   /** Seconds since the burner lit. Saved with the other values, so replays show the flash. */
   lightOffAge = 10;
-  update(dt: number, i: JetInput) {
+  update(dt: number, i: JetInput, engineResponse?: number) {
     if (dt <= 0) return;
     this.time += dt;
     this.touchdownAge += dt;
@@ -158,7 +159,7 @@ export class JetMotion {
     this.rpm = i.powerResolved ? clamp(i.throttle, 0, 1) : approach(
       this.rpm,
       clamp(i.throttle, 0, 1),
-      i.throttle > this.rpm ? 0.85 : 0.55,
+      engineResponse ?? (i.throttle > this.rpm ? 0.85 : 0.55),
     );
     this.burner = approach(
       this.burner,
@@ -241,6 +242,35 @@ gl_FragColor=vec4(emission/max(density,.0001)*gain,alpha);
 function flameGeometry() {
   return new T.BoxGeometry(2, 2, 1).translate(0, 0, 0.5);
 }
+export function enginePlume(index: number, geometry = flameGeometry(), layout: Partial<JetLayout> = {}) {
+  const material = new T.ShaderMaterial({
+    vertexShader: flameVertex,
+    fragmentShader: layout.flameStyle === "afterburner" ? afterburnerFlameFragment : flameFragment,
+    uniforms: {
+      time: { value: 0 },
+      strength: { value: 0 },
+      phase: { value: index * 2.3 },
+      gain: { value: layout.flameEmission ?? 1.7 },
+      eye: { value: new T.Vector3() },
+      tint: { value: new T.Vector3(...(layout.flameTint ?? [1, 1, 1])) },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: T.BackSide,
+    blending:
+      layout.flameBlending === "normal"
+        ? T.NormalBlending
+        : T.AdditiveBlending,
+  });
+  const mesh = new T.Mesh(geometry, material);
+  mesh.onBeforeRender = (_renderer, _scene, camera) => {
+    mesh.worldToLocal(
+      camera.getWorldPosition(material.uniforms.eye.value),
+    );
+  };
+  mesh.renderOrder = 4;
+  return mesh;
+}
 function glowTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = 64;
@@ -305,34 +335,9 @@ export class JetEffects {
       this.group.add(plume);
       this.flames.push(plume);
       {
-        const material = new T.ShaderMaterial({
-          vertexShader: flameVertex,
-          fragmentShader: layout.flameStyle === "afterburner" ? afterburnerFlameFragment : flameFragment,
-          uniforms: {
-            time: { value: 0 },
-            strength: { value: 0 },
-            phase: { value: index * 2.3 },
-            gain: { value: layout.flameEmission ?? 1.7 },
-            eye: { value: new T.Vector3() },
-            tint: { value: new T.Vector3(...(layout.flameTint ?? [1, 1, 1])) },
-          },
-          transparent: true,
-          depthWrite: false,
-          side: T.BackSide,
-          blending:
-            layout.flameBlending === "normal"
-              ? T.NormalBlending
-              : T.AdditiveBlending,
-        });
-        const mesh = new T.Mesh(geometry, material);
-        mesh.onBeforeRender = (_renderer, _scene, camera) => {
-          mesh.worldToLocal(
-            camera.getWorldPosition(material.uniforms.eye.value),
-          );
-        };
-        mesh.renderOrder = 4;
+        const mesh = enginePlume(index, geometry, layout);
         plume.add(mesh);
-        this.flameMaterials.push(material);
+        this.flameMaterials.push(mesh.material);
       }
       const glow = new T.Sprite(
         new T.SpriteMaterial({

@@ -1,3 +1,4 @@
+import { tomcatFuel } from "../aircraft/tomcat/fuel";
 import calibration from "../aircraft/fuel-mass-calibration.json";
 import type { AircraftId } from "../aircraft/aircraft";
 import type { MassComponent, Loading } from "../aircraft/aircraft-design";
@@ -5,6 +6,8 @@ import { f15cFuel } from "../aircraft/f15c/fuel";
 import { heronFuel } from "../aircraft/heron/fuel";
 export type FuelTank = (typeof calibration.aircraft.finch.tanks)[number];
 export function fuelInstallation(id: AircraftId) {
+  if (id === "tern") return calibration.aircraft.peregrine;
+  if (id === "tomcat") return tomcatFuel;
   return id === "f15c" ? f15cFuel : id === "heron" ? heronFuel : calibration.aircraft[id];
 }
 

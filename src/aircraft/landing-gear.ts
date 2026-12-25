@@ -1,5 +1,6 @@
 import { finchWheels } from "./finch/landing-gear";
 export { finchWheels } from "./finch/landing-gear";
+export { tomcatWheels } from "./tomcat/landing-gear";
 export { f15cWheels } from "./f15c/landing-gear";
 export { heronWheels } from "./heron/landing-gear";
 export { peregrineWheels } from "./peregrine/landing-gear";

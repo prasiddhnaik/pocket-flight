@@ -59,6 +59,7 @@ export class FlightAudio {
     }
     void this.context.resume();
   }
+  get effectsOutput() { return this.master; }
   captureTrack() {
     if (!this.context || !this.windGain || !this.enabled)
       return null;
@@ -84,6 +85,45 @@ export class FlightAudio {
       /* Optional persistence. */
     }
     return this.enabled;
+  }
+  wireCatch() {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2.2, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let rumble = 0;
+    for (let i = 0; i < data.length; i++) {
+      const t = i / ctx.sampleRate;
+      rumble += (Math.random() * 2 - 1 - rumble) * .12;
+      const snap = Math.exp(-t * 16) * (.23 * Math.sin(612 * t) + .1 * Math.sin(1513 * t));
+      const reel = Math.sin(2 * Math.PI * (180 * t - 34 * t * t));
+      data[i] = snap + (.37 * rumble + .035 * reel) * Math.min(1, t * 25) * (1 - t / 2.2) ** 2;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.master);
+    source.onended = () => source.disconnect();
+    source.start();
+  }
+  catapult() {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2.6, ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    let rumble = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / ctx.sampleRate;
+      const noise = Math.random() * 2 - 1;
+      rumble += (noise - rumble) * 0.055;
+      const clunk = Math.sin(2 * Math.PI * 68 * t) * Math.exp(-t * 19);
+      const hiss = Math.min(1, t * 8) * Math.exp(-t * 1.5);
+      samples[i] = .23 * clunk + (.48 * rumble + .048 * noise) * hiss;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.master);
+    source.onended = () => source.disconnect();
+    source.start();
   }
   cannonBurst() {
     if (!this.enabled || !this.context || !this.master) return;
@@ -119,17 +159,20 @@ export class FlightAudio {
     oscillator.frequency.setTargetAtTime(state === "lock" ? 1320 : 260 + Math.sin(time * 22) * 45, now, .012);
     gain.gain.setTargetAtTime(state === "off" ? 0 : state === "lock" ? .05 : .035, now, .02);
   }
-  /** A low thump that falls off with distance and arrives with the speed of sound. */
-  blast(distance: number) {
-    if (!this.enabled || !this.context || !this.master) return;
-    const ctx = this.context;
+  private burstBuffer(ctx: AudioContext) {
     if (!this.blastNoise) {
       this.blastNoise = ctx.createBuffer(1, Math.round(ctx.sampleRate * 1.4), ctx.sampleRate);
       const samples = this.blastNoise.getChannelData(0);
       for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3;
     }
+    return this.blastNoise;
+  }
+  /** A low thump that falls off with distance and arrives with the speed of sound. */
+  blast(distance: number) {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
     const source = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
-    source.buffer = this.blastNoise;
+    source.buffer = this.burstBuffer(ctx);
     filter.type = "lowpass";
     filter.frequency.value = Math.max(160, 1100 - distance * .5);
     gain.gain.value = Math.min(.5, 240 / (distance + 240));
@@ -139,10 +182,10 @@ export class FlightAudio {
   }
   /** The rush of a motor leaving the rail. */
   launch() {
-    if (!this.enabled || !this.context || !this.master || !this.cannonNoise && !this.blastNoise) return;
+    if (!this.enabled || !this.context || !this.master) return;
     const ctx = this.context;
     const source = ctx.createBufferSource(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
-    source.buffer = this.blastNoise ?? this.cannonNoise!;
+    source.buffer = this.blastNoise ?? this.cannonNoise ?? this.burstBuffer(ctx);
     filter.type = "bandpass";
     filter.frequency.value = 1500;
     gain.gain.value = .14;
@@ -239,6 +282,24 @@ export class FlightAudio {
       t,
       0.1,
     );
+  }
+  missileWarning() {
+    if (!this.enabled || !this.context || !this.master) return;
+    const ctx = this.context;
+    for (const delay of [0, 0.16, 0.32]) {
+      const tone = ctx.createOscillator(), gain = ctx.createGain();
+      const start = ctx.currentTime + delay;
+      tone.type = "triangle";
+      tone.frequency.setValueAtTime(960, start);
+      tone.frequency.exponentialRampToValueAtTime(620, start + 0.12);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.09, start + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+      tone.connect(gain).connect(this.master);
+      tone.onended = () => { tone.disconnect(); gain.disconnect(); };
+      tone.start(start);
+      tone.stop(start + 0.14);
+    }
   }
   chime(success = true) {
     if (!this.enabled || !this.context) return;

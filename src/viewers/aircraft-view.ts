@@ -22,6 +22,7 @@ import { mountAircraftSystems } from "./aircraft-systems";
 import "./aircraft-view.css";
 
 const params = new URLSearchParams(location.search);
+const tomcatViews = ["gear", "intakes", "pylons", "pods", "gun"];
 let selectedChoice: AircraftChoice = parseAircraftChoice(params.get("aircraft")) ?? "finch";
 let selectedId = resolveAircraftChoice(selectedChoice).id;
 const paintCount = (choice: AircraftChoice) => (choice === "finch-attack" ? finchAttackPaints : paints).length;
@@ -40,9 +41,20 @@ $("app").innerHTML = `
     <section class="viewer-stage" aria-label="Aircraft inspection">
       <div class="viewer-heading"><p class="eyebrow">EXPLORE THE FLEET</p><h1 id="aircraft-name"></h1><p id="aircraft-description"></p></div>
       <div id="viewport" aria-label="Interactive aircraft model"></div>
+      <label class="detail-option" hidden>
+        <input id="show-stores" type="checkbox">Show stores
+      </label>
+      <label class="detail-option" hidden>
+        <input id="isolate-cannon" type="checkbox">Isolate cannon
+      </label>
+      <button id="spin-preview" class="detail-option" type="button" aria-pressed="false" hidden>Hold to spin</button>
       <nav class="camera-views" aria-label="Camera views">
         ${["Overview", "Front", "Side", "Top", "Rear"].map((label) => `<button type="button" data-view="${label.toLowerCase()}">${label}</button>`).join("")}
-        <button type="button" data-view="nozzles" data-capability="cannon">Nozzles</button>
+        <button type="button" data-view="gear" data-capability="tomcatDetail">Landing gear</button>
+        <button type="button" data-view="intakes" data-capability="tomcatDetail">Intakes</button>
+        <button type="button" data-view="pylons" data-capability="tomcatDetail">Pylons</button>
+        <button type="button" data-view="pods" data-capability="tomcatDetail">Rocket pods</button>
+        <button type="button" data-view="nozzles" data-capability="nozzles">Nozzles</button>
         <button type="button" data-view="gun" data-capability="cannon">Cannon</button>
         <button type="button" data-view="fuel" data-capability="fuelSystem">Wing fuel</button>
       </nav>
@@ -143,8 +155,28 @@ async function startViewer() {
   let aircraft: AircraftModel | undefined,
     ready = false,
     disposed = false;
+  const stores = $<HTMLInputElement>("show-stores");
+  const isolate = $<HTMLInputElement>("isolate-cannon");
+  const spinButton = $<HTMLButtonElement>("spin-preview");
+  let exhibit: T.Group | undefined;
+  let exhibitRotor: T.Object3D | undefined;
+  isolate.addEventListener("change", () => showView(), on);
+  function showStores() {
+    const inspecting = selectedId === "tomcat" && activeView === "pylons";
+    stores.parentElement!.hidden = !inspecting;
+    if (aircraft?.id !== "tomcat") return;
+    const details = aircraft.group.getObjectByName("Tomcat exterior details");
+    const pods = activeView === "pods";
+    for (const model of details?.children ?? []) {
+      if (model.name.startsWith("Pod_")) model.visible = pods;
+      if (model.userData.weaponStore)
+        model.visible = (!inspecting || stores.checked) && !(pods && model.name.endsWith("_outer"));
+    }
+  }
+  stores.addEventListener("change", showStores, on);
   const systems = mountAircraftSystems($<HTMLFieldSetElement>("systems"), {
     paint,
+    spinButton,
     onPaint(value) {
       paint = value;
       aircraft?.setPaint(value);
@@ -164,6 +196,14 @@ async function startViewer() {
 
   function showView(view = activeView) {
     activeView = view;
+    showStores();
+    const cannon = selectedId === "tomcat" && view === "gun";
+    isolate.parentElement!.hidden = !cannon || !exhibit;
+    spinButton.hidden = !cannon || !exhibit;
+    if (!cannon || (ready && !exhibit)) isolate.checked = false;
+    const isolated = !!exhibit && cannon && isolate.checked;
+    if (exhibit) exhibit.visible = isolated;
+    if (aircraft) aircraft.group.visible = !isolated;
     const directions: Record<string, T.Vector3> = {
       overview: new T.Vector3(1, 0.48, -1.25),
       front: new T.Vector3(0, 0.08, -1),
@@ -181,7 +221,32 @@ async function startViewer() {
       .normalize()
       .multiplyScalar(distance)
       .add(center);
-    if (selectedId === "f15c" && view === "nozzles") {
+    orbit.maxPolarAngle = selectedId === "tomcat" ? Math.PI * 0.98 : Math.PI * 0.5;
+    if (isolated && exhibit) {
+      new T.Box3().setFromObject(exhibit, true).getCenter(orbit.target);
+      camera.position.set(-1, 0.34, -0.55).normalize()
+        .multiplyScalar(Math.max(1.98, 1.12 / Math.tan(horizontal / 2))).add(orbit.target);
+    } else if (cannon) {
+      orbit.target.set(-0.67, -0.32, -7.33);
+      camera.position.set(-1, -0.037, -1.08).normalize()
+        .multiplyScalar(Math.max(1.68, 0.99 / Math.tan(horizontal / 2))).add(orbit.target);
+    } else if (selectedId === "tomcat" && view === "gear") {
+      orbit.target.set(0, -0.42, -1.08);
+      camera.position.set(1, -0.37, -0.27).normalize()
+        .multiplyScalar(Math.max(11.25, 6.8 / Math.tan(horizontal / 2))).add(orbit.target);
+    } else if (selectedId === "tomcat" && view === "intakes") {
+      orbit.target.set(1.3, -0.19, -4.05);
+      camera.position.set(0.15, -0.065, -1).normalize()
+        .multiplyScalar(Math.max(2.76, 0.95 / Math.tan(horizontal / 2))).add(orbit.target);
+    } else if (selectedId === "tomcat" && view === "pylons") {
+      orbit.target.set(3.59, -0.21, -0.52);
+      camera.position.set(1, -0.109, -1.37).normalize()
+        .multiplyScalar(Math.max(3.78, 2.25 / Math.tan(horizontal / 2))).add(orbit.target);
+    } else if (selectedId === "tomcat" && view === "pods") {
+      orbit.target.set(4.05, -0.35, -0.63);
+      camera.position.set(1, -0.19, -1.25).normalize()
+        .multiplyScalar(Math.max(2.38, 1.35 / Math.tan(horizontal / 2))).add(orbit.target);
+    } else if (selectedId === "f15c" && view === "nozzles") {
       camera.position.set(3.2, 1, 11.5);
       orbit.target.set(0, -0.24, 7.5);
     } else if (selectedId === "f15c" && view === "fuel") {
@@ -200,18 +265,36 @@ async function startViewer() {
         ),
       );
     orbit.update();
+    if (selectedId === "tomcat") updateLinks();
   }
   function updateLinks() {
     const url = `/?aircraft=${selectedChoice}&paint=${paint}`;
     $("fly").setAttribute("href", url);
     $("back").setAttribute("href", url);
-    history.replaceState(null, "", aircraftViewerUrl(selectedChoice, paint));
+    const viewer = new URL(aircraftViewerUrl(selectedChoice, paint), location.href);
+    if (selectedId === "tomcat" && tomcatViews.includes(activeView)) {
+      viewer.searchParams.set("view", activeView);
+      if (activeView === "gun" && isolate.checked) viewer.searchParams.set("isolate", "1");
+    }
+    history.replaceState(null, "", viewer);
   }
   async function loadAircraft(choice: AircraftChoice) {
     const { id, variant } = resolveAircraftChoice(choice);
     ready = false;
     selectedChoice = choice;
     selectedId = id;
+    const query = new URLSearchParams(location.search);
+    const requested = query.get("view");
+    activeView = id === "tomcat" && requested && tomcatViews.includes(requested)
+      ? requested : "overview";
+    stores.checked = false;
+    stores.parentElement!.hidden = true;
+    isolate.checked = activeView === "gun" && query.get("isolate") === "1";
+    isolate.parentElement!.hidden = true;
+    spinButton.hidden = true;
+    exhibit?.removeFromParent();
+    exhibit = undefined;
+    exhibitRotor = undefined;
     if (paint >= paintCount(choice)) paint = 0;
     systems.releaseGun();
     aircraft?.group.removeFromParent();
@@ -239,16 +322,27 @@ async function startViewer() {
       ? "Light attack. Four hardpoints, same trusted airframe."
       : capabilities.propeller
       ? "Island flying, up close."
+      : id === "tomcat"
+        ? "Variable-sweep wings and a two-seat cockpit."
       : id === "f15c"
         ? "Twin engines. Working nozzles. Every control, up close."
         : "Explore the airframe and its moving systems.";
-    const { geometry } = aircraftDesign(id);
-    $("span").textContent = `${geometry.span.toFixed(2)} m`;
-    $("length").textContent = `${geometry.length.toFixed(2)} m`;
+    $("span").textContent = $("length").textContent = "—";
     updateLinks();
     try {
       await next.ready;
       if (disposed || aircraft !== next) return;
+      const display = id === "tomcat" && next.group.getObjectByName("TomcatCannon");
+      if (display) {
+        // A display copy shares the GLB resources. Only the aircraft owns
+        // their disposal, and no flight or replay nodes are reparented.
+        exhibit = new T.Group();
+        const key = new T.DirectionalLight("#fff4e0", 2.3);
+        key.position.set(-4, 6, -7);
+        exhibit.add(display.clone(), key);
+        exhibitRotor = exhibit.getObjectByName("TomcatRotor");
+        scene.add(exhibit);
+      }
       next.group.updateMatrixWorld(true);
       const bounds = new T.Box3();
       // Procedural exhaust volumes and propeller blur are outside the airframe.
@@ -263,6 +357,12 @@ async function startViewer() {
           node.geometry.boundingBox!.clone().applyMatrix4(node.matrixWorld),
         );
       });
+      // Tern borrows a handling profile, so measure the actual display model.
+      if (id === "tern") bounds.setFromObject(next.group, true);
+      const size = bounds.getSize(new T.Vector3());
+      const geometry = id === "tern" ? { span: size.x, length: size.z } : aircraftDesign(id).geometry;
+      $("span").textContent = `${geometry.span.toFixed(2)} m`;
+      $("length").textContent = `${geometry.length.toFixed(2)} m`;
       const sphere = bounds.getBoundingSphere(new T.Sphere());
       center = sphere.center;
       radius = sphere.radius;
@@ -275,7 +375,7 @@ async function startViewer() {
       ready = true;
       $<HTMLFieldSetElement>("systems").disabled = false;
       $("status").textContent = "Aircraft ready · Flight model loaded";
-      showView("overview");
+      showView(activeView);
     } catch (error) {
       if (disposed || aircraft !== next) return;
       $("status").textContent =
@@ -323,6 +423,12 @@ async function startViewer() {
     if (ready && aircraft) {
       const state = systems.state;
       updateAircraftPreview(aircraft, state, dt, reduced.matches);
+      if (aircraft.id === "tomcat" && aircraft.effects) {
+        if (exhibitRotor && exhibit?.visible)
+          exhibitRotor.rotation.z = -aircraft.effects.motion.gunAngle;
+        const { pitch, roll, yaw, rpm } = aircraft.effects.motion;
+        aircraft.pilot?.update({ pitch, roll, yaw, power: rpm });
+      }
       if (now - lastReadout > 100) {
         systems.updatePositions(aircraft);
         lastReadout = now;

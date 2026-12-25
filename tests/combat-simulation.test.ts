@@ -248,14 +248,17 @@ test("rearming needs a real sortie and a full stop on pavement", () => {
   expect(hold(crew, 10, 0, true, true)).toBe(false);
   // A bounce is not a sortie.
   expect(hold(crew, 1, 40, false, false)).toBe(false);
+  expect(crew.eligible).toBe(false);
   expect(hold(crew, 10, 0, true, true)).toBe(false);
   expect(hold(crew, 5, 60, false, false)).toBe(false);
+  expect(crew.eligible).toBe(true);
   // Rolling, or stopped off the pavement, does not count.
   expect(hold(crew, 10, 20, true, true)).toBe(false);
   expect(hold(crew, 10, 0, true, false)).toBe(false);
   expect(hold(crew, REARM_TIME - 0.5, 0, true, true)).toBe(false);
   expect(crew.progress).toBeGreaterThan(0);
   expect(hold(crew, 1, 0, true, true)).toBe(true);
+  expect(crew.eligible).toBe(false);
   expect(crew.progress).toBeLessThan(1);
   // Another reload takes another sortie.
   expect(hold(crew, 10, 0, true, true)).toBe(false);

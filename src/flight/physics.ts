@@ -1,4 +1,8 @@
+import { TOMCAT_GEAR_SECONDS, TomcatSuspension } from "../aircraft/tomcat/landing-gear";
+import { targetSweep, poseWingProbes } from "../aircraft/tomcat/mechanisms";
 import { Vector3, Quaternion, Euler, MathUtils } from "three";
+import { CarrierRecovery } from "./carrier-recovery";
+import { catapult, landingAngle, landingPoint, nimitz, onDeck, type DeckMotion } from "../world/nimitz-layout";
 import { groundAt, groundHeight, runways } from "../world/terrain";
 import type { CollisionObstacles } from "./obstacle-index";
 import type { AircraftId } from "../aircraft/aircraft";
@@ -17,7 +21,7 @@ import type { Loading } from "../aircraft/aircraft-design";
 import { consumeTankFuel } from "./fuel-loading";
 import { advanceOrientation, integrateAngularVelocity } from "./rigid-body";
 import { solveTrim } from "./flight-trim";
-import { aircraftWheels, airframeProbes, wheelPose, wheelSupportPoint } from "./airframe-contact";
+import { aircraftWheels, noseWheelZ, airframeProbes, wheelPose, wheelSupportPoint } from "./airframe-contact";
 import type { ContactPart } from "./airframe-contact";
 import {
   applyContactImpulse,
@@ -54,6 +58,7 @@ export type FlightEvent = {
   runway?: string;
   sink?: number;
   accuracy?: number;
+  centerlineOffset?: number;
   part?: ContactPart;
   point?: number[];
   normal?: number[];
@@ -62,6 +67,13 @@ export type FlightEvent = {
 };
 const CLOSED_THROTTLE = 0.05;
 const GO_AROUND_THROTTLE = 0.7;
+const ASSIST_BANK_LIMIT = MathUtils.degToRad(50);
+/** Most load change, in g, that full manual stick commands in flight. */
+const MANUAL_LOAD_RANGE = 6;
+/** Nosewheel angle at full lock, as solveWheelContacts steers it. */
+const NOSEWHEEL_LOCK = 0.4;
+/** Cornering load the narrowest landing gear holds with every wheel down. */
+const GROUND_TURN_LIMIT = 0.3 * GRAVITY;
 
 export class FlightPhysics {
   aircraftId: AircraftId = "finch";
@@ -76,9 +88,9 @@ export class FlightPhysics {
   }
   private contactHeight() {
     if (this.aircraftId === "stormbird") return this.stormbirdContact().height;
-    if (this.aircraftId === "f15c") {
-      return Math.max(...aircraftWheels.f15c.map((_, index) => {
-        const point = wheelSupportPoint("f15c", index, this.gearPosition, new Vector3(this.position.x, 0, this.position.z), this.quaternion);
+    if (this.aircraftId === "f15c" || this.aircraftId === "tomcat") {
+      return Math.max(...aircraftWheels[this.aircraftId].map((_, index) => {
+        const point = wheelSupportPoint(this.aircraftId, index, this.gearPosition, new Vector3(this.position.x, 0, this.position.z), this.quaternion);
         return groundAt(point.x, point.z).height - point.y;
       }));
     }
@@ -117,6 +129,12 @@ export class FlightPhysics {
   automaticConfiguration = true;
   private manualGearTarget = 1;
   private manualFlapTarget = 0;
+  /** Initial actuator positions and commands for a flight starting on final. */
+  setLandingConfiguration() {
+    this.gearPosition = this.manualGearTarget = 1;
+    this.flapPosition = this.manualFlapTarget = this.hasFlaps ? 1 : 0;
+    this.automaticGearTarget = this.slowingToLand = true;
+  }
   setAutomaticConfiguration(enabled: boolean) {
     if (enabled === this.automaticConfiguration) return;
     // Holding the current actuator position avoids a jump or surprise command
@@ -194,7 +212,53 @@ export class FlightPhysics {
   enginePower = 0;
   airspeed = 0;
   grounded = true;
+  carrierLaunch: "held" | "stroke" | "climb" | null = null;
+  private launchMotion?: DeckMotion;
+  recovery = new CarrierRecovery();
+  awaitingThrottleRelease = false;
+
+  private idleCatapult(): DeckMotion {
+    return { axleZ: noseWheelZ(this.aircraftId), power: 0, setup: 0, stroke: 0, recovery: 0 };
+  }
+
+  get deckMotion() {
+    // Stage the crew while the jet taxis in. Keep the shuttle and deflector
+    // flat until the wheels reach the mark, including when replaying the turn.
+    return this.launchMotion ?? (this.carrierTaxi ? this.idleCatapult() : undefined);
+  }
+
+  private attachCatapult() {
+    this.carrierLaunch = "held";
+    this.launchMotion = this.idleCatapult();
+    this.position.x = nimitz.x + catapult.x;
+    this.position.z = nimitz.z + catapult.z;
+    this.yaw = nimitz.heading;
+    this.throttle = this.gearSteering = 0;
+    this.elevatorTrim = this.rollTrim = this.yawTrim = 0;
+    this.slowingToLand = this.recovery.missed = false;
+    this.manualFlapTarget = 0.65;
+  }
+
+  get carrierTaxi() {
+    if (this.aircraftId !== "tomcat" || this.carrierLaunch || !this.grounded || this.gearPosition < 0.98) return;
+    if (this.crashed || this.engineOut || this.fuelKg <= 0 || !onDeck(this.position.x, this.position.z)) return;
+    if (this.recovery.wire || this.recovery.down || this.recovery.extension > 0) return;
+    const speed = Math.hypot(this.velocity.x, this.velocity.z);
+    const ahead = this.position.z - nimitz.z - catapult.z;
+    if (speed > 10) return; // Leave fast touchdowns and go-arounds to the pilot.
+    const across = nimitz.x + catapult.x - this.position.x;
+    const liningUp = ahead >= 0 && ahead < 25 && Math.abs(across) < 4 && Math.abs(this.yaw) < 0.3;
+    return { speed, across, ahead, liningUp };
+  }
+
+  toggleHook() {
+    if (this.aircraftId !== "tomcat" || this.carrierLaunch || this.crashed) return false;
+    return this.recovery.toggle();
+  }
   crashed = false;
+  wingSweep = 0;
+  loadFactor = 1;
+  peakLoad = 1;
   stall = false;
   damage: Damage = { gear: 0, wing: 0, engine: 0, propeller: 0 };
   wingDamage = { left: 0, right: 0 };
@@ -212,6 +276,7 @@ export class FlightPhysics {
   airborneTime = 0;
   lastImpact = 0;
   suspension = 0;
+  private readonly tomcatSpring = new TomcatSuspension();
   events: FlightEvent[] = [];
   strongWind = false;
   engineOut = false;
@@ -270,11 +335,17 @@ export class FlightPhysics {
   surfaces = { pitch: 0, roll: 0, yaw: 0 };
   flapPosition = 0;
   elevatorTrim = 0;
+  /** Assist flew the last airborne step, so manual flight has to retrim first. */
+  private assistFlying = false;
   rollTrim = 0;
   yawTrim = 0;
   aerodynamics: ReturnType<typeof aircraftAerodynamics> | null = null;
   private groundTime = 0;
   private announcedAirborne = false;
+  /** A short bounce is part of the original touchdown. */
+  get readyForLanding() {
+    return this.airborneTime > 1.2;
+  }
   private recordLanding(
     sink: number,
     severity: number,
@@ -283,23 +354,19 @@ export class FlightPhysics {
   ) {
     const ground = groundAt(point.x, point.z),
       runway = ground.runway;
-    const accuracy = runway
-      ? Math.max(
-          0,
-          1 -
-            Math.abs(
-              (this.position.x - runway.x) * Math.cos(runway.heading) -
-                (this.position.z - runway.z) * Math.sin(runway.heading),
-            ) /
-              (runway.width / 2),
-        )
-      : 0;
+    const centerlineOffset = runway
+      ? Math.abs((this.position.x - runway.x) * Math.cos(runway.heading) -
+          (this.position.z - runway.z) * Math.sin(runway.heading))
+      : undefined;
+    const accuracy = runway && centerlineOffset !== undefined
+      ? Math.max(0, 1 - centerlineOffset / (runway.width / 2)) : 0;
     this.events.push({
       type: "landing",
       severity,
       runway: runway?.name,
       sink,
       accuracy,
+      centerlineOffset,
       part,
       tick: this.simulationTick,
     });
@@ -324,6 +391,11 @@ export class FlightPhysics {
       r.y + (airStart ? 73 : 0),
       r.z + Math.cos(r.heading) * spawnDistance * direction,
     );
+    this.recovery = new CarrierRecovery();
+    this.carrierLaunch = null;
+    this.launchMotion = undefined;
+    this.awaitingThrottleRelease = false;
+    if (!airStart && r === nimitz) this.attachCatapult();
     this.velocity.set(0, 0, 0);
     this.wind.copy(
       this.windOverride ?? new Vector3(this.strongWind ? 8 : 0.65, 0, 0.5),
@@ -334,6 +406,8 @@ export class FlightPhysics {
     this.enginePower = this.throttle;
     this.grounded = !airStart;
     this.crashed = false;
+    this.wingSweep = 0;
+    this.loadFactor = this.peakLoad = 1;
     this.stall = false;
     this.aerodynamics = null;
     this.damage = { gear: 0, wing: 0, engine: 0, propeller: 0 };
@@ -353,9 +427,11 @@ export class FlightPhysics {
     this.surfaces = { pitch: 0, roll: 0, yaw: 0 };
     this.flapPosition = this.hasFlaps && !airStart ? this.aircraftId === "heron" ? 0.5 : 0.65 : 0;
     this.lastImpact = 0;
+    this.assistFlying = false;
     this.events = [];
     this.engineOut = false;
     this.suspension = 0;
+    this.tomcatSpring.reset();
     this.gearPosition = this.jet && airStart ? 0 : 1;
     this.airbrakePosition = 0;
     this.liftDumpPosition = 0;
@@ -365,15 +441,33 @@ export class FlightPhysics {
     this.manualGearTarget = this.gearPosition;
     this.manualFlapTarget = this.flapPosition;
     this.elevatorTrim = this.rollTrim = this.yawTrim = 0;
-    if (airStart) {
+    if (airStart && r === nimitz && this.aircraftId === "tomcat") {
+      // Short, flyable practice approach on the same deck as the sandbox.
+      const start = landingPoint(-340, -5.5);
+      this.position.set(nimitz.x + start.x, nimitz.y + (this.beginnerAssist ? 19 : 22), nimitz.z + start.z);
+      this.yaw = landingAngle;
+      this.setLandingConfiguration();
+      this.recovery.down = true;
+      this.recovery.extension = 1;
+      const speed = Math.max(47, this.stallSpeed * 1.25);
+      this.initializeAirStart(speed);
+      this.velocity.y = -2.05;
+      this.pitch += Math.atan2(this.velocity.y, speed);
+      this.enginePower = this.throttle = Math.max(0, this.throttle - .045);
+    } else if (airStart) {
       this.initializeAirStart(
         Math.max(this.design.trimSpeed, this.stallSpeed * 1.4),
       );
     }
     this.updateQuaternion();
     if (!airStart) this.position.y = this.contactHeight();
+    if (this.recovery.down) this.recovery.beforeStep(this, 0);
   }
   initializeAirStart(speed: number) {
+    if (this.aircraftId === "tomcat") {
+      this.wingSweep = targetSweep(speed, this.gearPosition);
+      poseWingProbes(this.probes, this.wingSweep);
+    }
     const trim = solveTrim(
       this.design,
       this.massProperties,
@@ -387,6 +481,7 @@ export class FlightPhysics {
     this.rollTrim = trim.roll;
     this.yawTrim = trim.yaw;
     this.elevatorTrim = trim.pitch;
+    this.assistFlying = false;
     this.surfaces = { pitch: trim.pitch, roll: trim.roll, yaw: trim.yaw };
     this.angularVelocity.set(0, 0, 0);
     this.throttle = this.enginePower = trim.throttle;
@@ -468,6 +563,27 @@ export class FlightPhysics {
         ...contact,
       });
   }
+  /**
+   * Elevator that full manual stick commands in flight. A fixed elevator angle
+   * moves alpha the same amount at any speed, so its load grows with airspeed
+   * squared. Limit that load when fast. Near approach speed the limit is out of
+   * reach and the stick keeps the whole elevator for the flare.
+   */
+  private manualStickRange(aero: ReturnType<typeof aircraftAerodynamics>) {
+    const { geometry, moments } = this.design;
+    const qS = aero.dynamicPressure * geometry.wingArea;
+    if (qS <= 1) return 1;
+    // A pull also pitches the aircraft, and its damping resists the elevator.
+    // Together with the static margin that is the maneuver margin.
+    const damping = -aero.pitchMomentPerRate /
+      (this.loadedMass * aero.speed * geometry.meanAerodynamicChord);
+    return MathUtils.clamp(
+      (MANUAL_LOAD_RANGE * this.loadedMass * GRAVITY * (aero.staticMargin + damping)) /
+        (qS * moments.elevator),
+      0.05,
+      1,
+    );
+  }
   step(dt: number, input: Controls, obstacles: CollisionObstacles = []) {
     this.events = [];
     if (!Number.isFinite(dt) || dt < 0)
@@ -479,11 +595,37 @@ export class FlightPhysics {
   private integrateStep(dt: number, input: Controls, obstacles: CollisionObstacles) {
     this.simulationTick++;
     this.flightTime += dt;
+    const taxi = this.carrierTaxi;
+    let taxiBrake = false;
+    if (taxi) {
+      const { ahead, across, speed, liningUp } = taxi;
+      if (Math.abs(ahead) < 0.01 && Math.abs(across) < 0.15 && Math.abs(this.yaw) < 0.025 && speed < 0.8) {
+        this.attachCatapult();
+        this.awaitingThrottleRelease = input.throttle > 0;
+      } else {
+        // Steer toward a point on the track. The pilot can override guidance
+        // until lined up for the final few metres, or turn back after passing it.
+        const manual = input.yaw + input.roll * 0.6;
+        const guide = liningUp || (ahead > 0 && Math.abs(manual) < 0.05);
+        const lookAhead = MathUtils.clamp(ahead * 0.5, 6, 12);
+        const steering = (this.yaw + Math.atan2(across, lookAhead)) * 3.25;
+        input = { ...input, yaw: guide ? MathUtils.clamp(steering, -1, 1) : manual, roll: 0, pitch: 0 };
+        // Brake through the tires only. Ease down at 1.5 m/s² on the final approach.
+        const limit = liningUp ? Math.min(7, Math.sqrt(3 * ahead + 0.1)) : 7;
+        taxiBrake = speed > limit;
+      }
+    }
+    // A continuous throttle-up command must never turn a taxi into a launch.
+    if (input.throttle <= 0) this.awaitingThrottleRelease = false;
+    if (this.recovery.wire || this.awaitingThrottleRelease) {
+      this.throttle = 0;
+      input = { ...input, throttle: 0, pitch: 0, yaw: 0, roll: 0, brake: true };
+    }
     this.lastImpact = Math.max(0, this.lastImpact - dt);
     this.throttle = MathUtils.clamp(
       this.throttle + input.throttle * dt * 0.4,
       0,
-      1,
+      taxi ? (input.brake ? 0 : 0.28) : 1,
     );
     this.enginePower = MathUtils.damp(
       this.enginePower,
@@ -491,6 +633,33 @@ export class FlightPhysics {
       this.profile.engineResponse,
       dt,
     );
+    // Deck holdback lets the engines spool without rolling. The shuttle
+    // constrains only horizontal motion. Tires and lift still carry the jet.
+    if (this.crashed || this.engineOut || this.fuelKg <= 0) {
+      this.carrierLaunch = null;
+      this.awaitingThrottleRelease = false;
+    }
+    if (this.carrierLaunch === "held" && !input.brake && this.throttle >= 0.98 && this.enginePower >= 0.9)
+      this.carrierLaunch = "stroke";
+    const travel = nimitz.z + catapult.z - this.position.z;
+    if (this.carrierLaunch === "stroke" && travel >= catapult.stroke)
+      this.carrierLaunch = "climb";
+    if (this.carrierLaunch === "climb" && (travel > catapult.stroke + 125 || this.velocity.y > 7))
+      this.carrierLaunch = null;
+    // Continue the deck reset independently after control returns to the pilot.
+    const motion = this.launchMotion;
+    if (motion) {
+      motion.power = this.enginePower;
+      motion.setup += dt;
+      if (this.carrierLaunch === "stroke") motion.stroke += dt;
+      if (this.carrierLaunch === "climb" || !this.carrierLaunch) motion.recovery += dt;
+      if (motion.recovery > 5 || this.crashed || this.engineOut || this.fuelKg <= 0)
+        this.launchMotion = undefined;
+    }
+    const attached = this.carrierLaunch === "held" || this.carrierLaunch === "stroke";
+    if (attached) input = { ...input, roll: 0, yaw: 0, pitch: 0, brake: false };
+    if (this.carrierLaunch && this.beginnerAssist && !input.pitch && travel > catapult.stroke * 0.77)
+      input = { ...input, pitch: MathUtils.clamp((0.14 - this.pitch) * 6, 0, 0.65) };
     if (this.attitudeDirty) this.updateQuaternion();
     resolveWheelPenetration(
       this.position,
@@ -498,6 +667,7 @@ export class FlightPhysics {
       this.aircraftId,
       this.jet ? this.gearPosition : 1,
     );
+    if (this.aircraftId === "tomcat") this.recovery.beforeStep(this, dt);
     const prev = this.position.clone();
     const gust = this.strongWind ? 7 : 1.5;
     this.wind.set(
@@ -525,6 +695,7 @@ export class FlightPhysics {
           this.automaticGearTarget = false;
       }
       const seconds =
+        this.aircraftId === "tomcat" ? TOMCAT_GEAR_SECONDS :
         this.aircraftId === "stormbird" ? STORMBIRD_GEAR_SECONDS : 2.5;
       this.gearPosition += MathUtils.clamp(
         this.gearTarget - this.gearPosition,
@@ -537,20 +708,24 @@ export class FlightPhysics {
         2,
         dt,
       );
-      this.gearSteering = MathUtils.damp(
-        this.gearSteering,
-        -MathUtils.clamp(input.yaw + input.roll * 0.6, -1, 1),
-        7,
-        dt,
-      );
     }
-    if (!this.hasFlaps)
-      this.gearSteering = MathUtils.damp(
-        this.gearSteering,
-        -MathUtils.clamp(input.yaw + input.roll * 0.6, -1, 1),
-        7,
-        dt,
-      );
+    const wheels = aircraftWheels[this.aircraftId];
+    const mainGearZ = Math.max(...wheels.map((w) => w.center.z));
+    const wheelbase = mainGearZ - noseWheelZ(this.aircraftId);
+    const groundSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+    // Stop the nosewheel at a safe cornering load. Full lock at 25 m/s asks for
+    // several g sideways, which tips the airframe over its main wheels. Small
+    // corrections keep their full effect.
+    const lock = Math.min(
+      1,
+      Math.atan((wheelbase * GROUND_TURN_LIMIT) / Math.max(1, groundSpeed ** 2)) / NOSEWHEEL_LOCK,
+    );
+    this.gearSteering = MathUtils.damp(
+      this.gearSteering,
+      -MathUtils.clamp(input.yaw + input.roll * 0.6, -lock, lock),
+      7,
+      dt,
+    );
     const tanks = this.design.fuel.tanks;
     const storedFuel = Object.values(this.tankFuelKg).reduce(
       (sum, kg) => sum + kg,
@@ -609,7 +784,15 @@ export class FlightPhysics {
     );
     const design = this.design,
       balance = this.massProperties;
+    if (this.aircraftId === "tomcat") {
+      const target = targetSweep(this.airspeed, this.gearPosition);
+      if (target !== this.wingSweep) {
+        this.wingSweep += MathUtils.clamp(target - this.wingSweep, -0.23 * dt, 0.17 * dt);
+        poseWingProbes(this.probes, this.wingSweep);
+      }
+    }
     const config = {
+      sweep: this.wingSweep,
       gear: this.jet ? this.gearPosition : 1,
       flap: this.flapPosition,
       wingDamage: this.damage.wing,
@@ -651,8 +834,6 @@ export class FlightPhysics {
       .fromArray(design.propulsion.thrustCenter)
       .sub(balance.cg)
       .cross(new Vector3(0, 0, -thrust));
-    const wheels = aircraftWheels[this.aircraftId];
-    const mainGearZ = Math.max(...wheels.map((w) => w.center.z));
     const normalLoad = this.grounded
       ? Math.max(
           0,
@@ -685,29 +866,74 @@ export class FlightPhysics {
       )
     )
       groundMoment.set(0, 0, 0);
+    const qS = baseAero.dynamicPressure * design.geometry.wingArea;
+    const flightPath = Math.atan2(air.y, Math.hypot(air.x, air.z));
+    // Balance forces normal to the flight path. At approach angles thrust
+    // supplies part of that force, especially on the high-powered jets.
+    const normalWeight = this.loadedMass * GRAVITY * Math.cos(flightPath);
+    const balancedAlpha = (bank: number) => {
+      const requiredCL =
+        (normalWeight / Math.max(0.3, Math.cos(bank)) - thrust * Math.sin(baseAero.alpha)) /
+        Math.max(1, qS);
+      return MathUtils.clamp(
+        (requiredCL -
+          design.aerodynamics.cl0 -
+          design.aerodynamics.flapLift * this.flapPosition) /
+          baseAero.liftSlope,
+        -0.04,
+        baseAero.positiveStall * 0.82,
+      );
+    };
+    if (!this.beginnerAssist && this.assistFlying && !this.grounded && qS > 1) {
+      // Hand over an aircraft trimmed for its present speed. Solve the steady
+      // 1 g balance, since the elevator in use may be holding a pull or a turn.
+      const steady = aircraftAerodynamics(
+        design,
+        this.velocity,
+        this.wind,
+        this.quaternion,
+        this.position.y,
+        balance.cg,
+        undefined,
+        undefined,
+        config,
+      );
+      this.elevatorTrim = MathUtils.clamp(
+        ((balancedAlpha(0) - steady.alpha) * steady.liftSlope * steady.staticMargin -
+          (steady.moment.x + thrustMoment.x) / (qS * design.geometry.meanAerodynamicChord)) /
+          design.moments.elevator,
+        -1,
+        1,
+      );
+    }
+    this.assistFlying = this.beginnerAssist && !this.grounded;
+    // Rotation on the wheels keeps the whole elevator. Ease onto the airborne
+    // range after liftoff so a held climb does not lose its nose.
+    const stickGain =
+      this.beginnerAssist || this.grounded
+        ? 1
+        : MathUtils.lerp(
+            1,
+            this.manualStickRange(baseAero),
+            MathUtils.smoothstep(this.airborneTime, 0, 2),
+          );
     let command = {
-      pitch: MathUtils.clamp(input.pitch + this.elevatorTrim, -1, 1),
+      pitch: MathUtils.clamp(input.pitch * stickGain + this.elevatorTrim, -1, 1),
       roll: MathUtils.clamp(input.roll + this.rollTrim, -1, 1),
       yaw: MathUtils.clamp(input.yaw + this.yawTrim, -1, 1),
     };
     if (this.beginnerAssist && !this.crashed) {
-      const flightPath = Math.atan2(air.y, Math.hypot(air.x, air.z));
-      const requiredCL =
-        (this.loadedMass * GRAVITY) /
-        (Math.max(1, baseAero.dynamicPressure * design.geometry.wingArea) *
-          Math.max(0.3, Math.cos(this.roll)));
-      const targetAlpha = MathUtils.clamp(
-        (requiredCL -
-          design.aerodynamics.cl0 -
-          design.aerodynamics.flapLift * this.flapPosition) /
-          design.aerodynamics.liftSlope,
-        -0.04,
-        baseAero.positiveStall * 0.82,
-      );
+      const height = this.position.y - groundHeight(this.position.x, this.position.z);
+      const targetAlpha = balancedAlpha(this.roll);
       let pitchRate = input.pitch * this.profile.pitchRate;
       if (!input.pitch && this.grounded) pitchRate = -this.pitch * 1.5;
       if (!input.pitch && !this.grounded)
-        pitchRate = (flightPath + targetAlpha - this.pitch) * 0.9;
+        pitchRate = (targetAlpha - baseAero.alpha) * 0.9;
+      if (!this.grounded && input.pitch < 0) {
+        // Limit the dive and keep the wing clear of its negative stall.
+        const dive = Math.max(-0.55, flightPath + baseAero.negativeStall * 0.7 - design.geometry.incidence);
+        pitchRate = Math.max(pitchRate, (dive - this.pitch) * 3);
+      }
       if (input.pitch > 0) {
         const rotation = this.stallSpeed * 1.2;
         const limit = this.grounded
@@ -719,10 +945,7 @@ export class FlightPhysics {
               flightPath + baseAero.positiveStall * 0.82,
             );
         pitchRate = Math.min(pitchRate, (limit - this.pitch) * 3);
-        if (
-          this.position.y - groundHeight(this.position.x, this.position.z) <
-          15
-        ) {
+        if (height < 15) {
           // Assistance commands elevator authority to protect tail clearance.
           // Manual flying uses the same contacts and can still strike the tail.
           for (const probe of this.probes) {
@@ -752,14 +975,40 @@ export class FlightPhysics {
           }
         }
       }
-      const rollRate = input.roll
-        ? -input.roll * this.profile.rollRate
-        : -this.roll * this.profile.bankRecovery;
-      const yawRate = !this.grounded
-        ? (Math.tan(this.roll) * GRAVITY) / Math.max(speed, 19) -
-          input.yaw * this.profile.rudderRate
-        : 0;
-      const desiredRate = new Vector3(pitchRate, yawRate, rollRate);
+      // Ease out of a climb before hitting the island's altitude limit.
+      // Allow two seconds for the flight path to respond to the elevator.
+      const headroom = islandEnvelope[this.aircraftId].maximumAltitude - this.position.y;
+      if (!this.grounded && headroom < speed * 3) {
+        const pathLimit = Math.atan2((headroom - 2 * Math.max(0, air.y)) / 3, Math.max(1, speed));
+        pitchRate = Math.min(pitchRate, (pathLimit + targetAlpha - this.pitch) * 2);
+      }
+      // Target a bank angle with 20% lift in reserve. Leave some steering
+      // authority at low speed and reduce bank for wingtip clearance.
+      const liftMargin = 0.8 * (speed / this.stallSpeed) ** 2;
+      const bankLimit = Math.min(
+        MathUtils.lerp(0.1, ASSIST_BANK_LIMIT, MathUtils.smoothstep(height, 3, 18)),
+        Math.acos(1 / Math.max(1.02, liftMargin)),
+      );
+      const bank = MathUtils.clamp(this.roll, -ASSIST_BANK_LIMIT, ASSIST_BANK_LIMIT);
+      const rollRate = MathUtils.clamp(
+        (-input.roll * bankLimit - this.roll) * (input.roll ? 1.65 : this.profile.bankRecovery),
+        -this.profile.rollRate,
+        this.profile.rollRate,
+      );
+      // A coordinated turn is about world up. Resolve that rotation onto
+      // the aircraft's body axes so a banked turn also pulls the nose around.
+      const turn = this.grounded ? 0 : Math.tan(bank) * GRAVITY / Math.max(speed, 19);
+      const horizontal = turn * Math.cos(this.pitch);
+      // On the wheels, ask the rudder for the turn the nosewheel is steering.
+      const yawRate = this.grounded
+        ? (groundSpeed * Math.tan(this.gearSteering * NOSEWHEEL_LOCK)) / wheelbase
+        : horizontal * Math.cos(bank) + rollRate * Math.sin(baseAero.alpha)
+          - input.yaw * this.profile.rudderRate;
+      const desiredRate = new Vector3(
+        pitchRate + horizontal * Math.sin(bank),
+        yawRate,
+        rollRate - turn * Math.sin(this.pitch),
+      );
       const desiredAcceleration = desiredRate
         .sub(this.angularVelocity)
         .multiplyScalar(4);
@@ -773,7 +1022,6 @@ export class FlightPhysics {
         .sub(baseAero.moment)
         .sub(thrustMoment)
         .sub(groundMoment);
-      const qS = baseAero.dynamicPressure * design.geometry.wingArea;
       if (qS > 1)
         command = {
           pitch: MathUtils.clamp(
@@ -817,6 +1065,8 @@ export class FlightPhysics {
       config,
     );
     this.aerodynamics = aero;
+    this.loadFactor = this.grounded ? 1 : aero.lift / (this.loadedMass * GRAVITY);
+    this.peakLoad = Math.max(this.peakLoad, this.loadFactor);
     this.stall = !this.grounded && speed > 1 && aero.stalled;
     const moment = aero.moment.clone().add(thrustMoment);
     const inertia = balance.inertia
@@ -856,10 +1106,20 @@ export class FlightPhysics {
       this.aircraftId,
       this.jet ? this.gearPosition : 1,
       this.gearSteering,
-      input.brake,
+      input.brake || taxiBrake,
       this.damage.gear,
       dt,
     );
+    if (attached) {
+      // Constant work per metre, scaled to the game's loaded stall speed.
+      // The normal force integrator takes over at the end of the stroke.
+      const release = Math.max(42, this.stallSpeed * 1.72);
+      const acceleration = release ** 2 / (2 * catapult.stroke);
+      this.velocity.x = 0;
+      this.velocity.z = this.carrierLaunch === "held" ? 0
+        : -Math.sqrt(2 * acceleration * Math.max(0, travel)) - acceleration * dt * 0.5;
+      this.angularVelocity.y = 0;
+    }
     const supported = this.wheelContacts.filter(
       (c) => c.load > this.loadedMass * GRAVITY * 0.003,
     );
@@ -871,7 +1131,7 @@ export class FlightPhysics {
         0.16,
         Math.max(...supported.map((c) => c.compression)),
       );
-      if (!wasGrounded && this.airborneTime > 1.2) {
+      if (!wasGrounded && this.readyForLanding) {
         const landing = supported.reduce((a, b) => (a.load > b.load ? a : b));
         const point = landing.point
           .clone()
@@ -911,6 +1171,11 @@ export class FlightPhysics {
       }
       this.airborneTime += dt;
       this.suspension = MathUtils.damp(this.suspension, 0, 7, dt);
+    }
+    if (this.aircraftId === "tomcat") {
+      const weight = supported.reduce((sum, wheel) => sum + wheel.load, 0) / (this.loadedMass * GRAVITY);
+      const impact = !wasGrounded && this.grounded ? Math.max(...supported.map(wheel => wheel.closingSpeed)) : 0;
+      this.suspension = this.tomcatSpring.step(dt, weight, impact);
     }
     // Advance to the earliest structural hit, apply a COM impulse and continue
     // the remaining time. Four contacts bound work for a multi-part crash.
@@ -988,7 +1253,7 @@ export class FlightPhysics {
       // It never levels the airplane or erases angular/lateral velocity.
       let correction = 0.003 + (hit.obstacle ? (hit.penetration ?? 0) : 0);
       if (!hit.obstacle) {
-        if (!this.grounded && !wasGrounded && this.airborneTime > 1.2) {
+        if (!this.grounded && !wasGrounded && this.readyForLanding) {
           this.recordLanding(
             closing,
             Math.max(0, (closing - 0.75) / 12),
@@ -1036,14 +1301,15 @@ export class FlightPhysics {
       this.aircraftId,
       this.jet ? this.gearPosition : 1,
     );
+    if (this.aircraftId === "tomcat") this.recovery.afterStep(this, dt);
     this.attitude.setFromQuaternion(this.quaternion, "YXZ");
     this.attitudeDirty = false;
-    this.verticalSpeed = this.velocity.y;
     this.distance += this.position.distanceTo(prev);
     const ceiling = islandEnvelope[this.aircraftId].maximumAltitude;
     if (this.position.y > ceiling) {
       this.position.y = ceiling;
       this.velocity.y = Math.min(0, this.velocity.y);
     }
+    this.verticalSpeed = this.velocity.y;
   }
 }

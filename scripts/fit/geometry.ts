@@ -2,31 +2,36 @@ import * as T from "three";
 
 export type Face = { triangle: T.Triangle; box: T.Box3; part: string };
 export type SkinPoint = { at: T.Vector3; part: string };
+/** Reads a mesh's drawn corners in world space, transforming each shared vertex once. */
+function drawn(node: T.Mesh) {
+  if (node instanceof T.SkinnedMesh) node.skeleton.update();
+  const g = node.geometry, index = g.index, joints = g.getAttribute("skinIndex"), weights = g.getAttribute("skinWeight");
+  const vertices = new Map<number, SkinPoint>();
+  const corner = (drawnAt: number) => {
+    const i = index ? index.getX(drawnAt) : drawnAt;
+    let point = vertices.get(i);
+    if (!point) {
+      let part = node.name || node.parent?.name || "mesh";
+      if (node instanceof T.SkinnedMesh) {
+        let best = 0;
+        for (let k = 1; k < 4; k++) if (weights.getComponent(i, k) > weights.getComponent(i, best)) best = k;
+        part = node.skeleton.bones[joints.getComponent(i, best)].name;
+      }
+      point = { at: node.getVertexPosition(i, new T.Vector3()).applyMatrix4(node.matrixWorld), part };
+      vertices.set(i, point);
+    }
+    return point;
+  };
+  return { count: index?.count ?? g.getAttribute("position").count, corner, vertices };
+}
 export function faces(root: T.Object3D, skinned = false) {
   root.updateMatrixWorld(true);
   const result: Face[] = [], points: SkinPoint[] = [];
   root.traverse((node) => {
     if (!(node instanceof T.Mesh) || (skinned && !(node instanceof T.SkinnedMesh))) return;
-    if (node instanceof T.SkinnedMesh) node.skeleton.update();
-    const g = node.geometry, index = g.index, joints = g.getAttribute("skinIndex"), weights = g.getAttribute("skinWeight");
-    const vertices = new Map<number, SkinPoint>();
-    const vertex = (i: number) => {
-      let point = vertices.get(i);
-      if (!point) {
-        let part = node.name || node.parent?.name || "mesh";
-        if (node instanceof T.SkinnedMesh) {
-          let best = 0;
-          for (let k = 1; k < 4; k++) if (weights.getComponent(i, k) > weights.getComponent(i, best)) best = k;
-          part = node.skeleton.bones[joints.getComponent(i, best)].name;
-        }
-        point = { at: node.getVertexPosition(i, new T.Vector3()).applyMatrix4(node.matrixWorld), part };
-        vertices.set(i, point);
-      }
-      return point;
-    };
-    const count = index?.count ?? g.getAttribute("position").count;
+    const { count, corner, vertices } = drawn(node);
     for (let i = 0; i < count; i += 3) {
-      const p = [0, 1, 2].map((k) => vertex(index ? index.getX(i + k) : i + k));
+      const p = [corner(i), corner(i + 1), corner(i + 2)];
       const triangle = new T.Triangle(p[0].at, p[1].at, p[2].at);
       if (triangle.getArea() < 1e-12) continue;
       result.push({ triangle, box: new T.Box3().setFromPoints([triangle.a, triangle.b, triangle.c]), part: p[0].part });
@@ -34,6 +39,27 @@ export function faces(root: T.Object3D, skinned = false) {
     points.push(...vertices.values());
   });
   return { faces: result, points };
+}
+/** The points of faces(root, true), without building its triangles. */
+export function skinPoints(root: T.Object3D) {
+  root.updateMatrixWorld(true);
+  const points: SkinPoint[] = [];
+  root.traverse((node) => {
+    if (!(node instanceof T.SkinnedMesh)) return;
+    const { count, corner, vertices } = drawn(node);
+    for (let i = 0; i < count; i++) corner(i);
+    points.push(...vertices.values());
+  });
+  return points;
+}
+
+/** Whether the ray enters the box within the limit. The box grows by a nanometre, so rounding
+ * cannot lose a ray that runs along the edge of a triangle or a flat box. */
+function enters({ origin: o, direction: d }: T.Ray, { min, max }: T.Box3, limit: number) {
+  const x0 = (min.x - 1e-9 - o.x) / d.x, x1 = (max.x + 1e-9 - o.x) / d.x;
+  const y0 = (min.y - 1e-9 - o.y) / d.y, y1 = (max.y + 1e-9 - o.y) / d.y;
+  const z0 = (min.z - 1e-9 - o.z) / d.z, z1 = (max.z + 1e-9 - o.z) / d.z;
+  return Math.max(0, Math.min(x0, x1), Math.min(y0, y1), Math.min(z0, z1)) <= Math.min(limit, Math.max(x0, x1), Math.max(y0, y1), Math.max(z0, z1));
 }
 
 /** Small immutable BVH: shared by ray, crossing and nearest-surface checks. */
@@ -53,12 +79,12 @@ export class Tree {
       this.items = [];
     }
   }
-  hit(ray: T.Ray, max = Infinity): { distance: number; face: Face } | undefined {
-    const entry = ray.intersectBox(this.box, new T.Vector3());
-    if (!entry || (!this.box.containsPoint(ray.origin) && entry.distanceTo(ray.origin) > max)) return;
+  /** The first surface, from either side, at least min and less than max along the ray. */
+  hit(ray: T.Ray, max = Infinity, min = 1e-7): { distance: number; face: Face } | undefined {
+    if (!enters(ray, this.box, max)) return;
     let result: { distance: number; face: Face } | undefined;
     for (const child of this.children) {
-      const hit = child.hit(ray, max);
+      const hit = child.hit(ray, max, min);
       if (hit && hit.distance < max) { result = hit; max = hit.distance; }
     }
     const at = new T.Vector3();
@@ -66,7 +92,7 @@ export class Tree {
       const { a, b, c } = face.triangle;
       if (!ray.intersectTriangle(a, b, c, false, at)) continue;
       const distance = ray.origin.distanceTo(at);
-      if (distance > 1e-7 && distance < max) { result = { distance, face }; max = distance; }
+      if (distance >= min && distance < max) { result = { distance, face }; max = distance; }
     }
     return result;
   }

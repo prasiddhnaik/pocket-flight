@@ -1,3 +1,4 @@
+import { tomcatMassBudget, tomcatGeometry, tomcatAerodynamics, tomcatPropulsion } from "./tomcat/design";
 import type { MassComponent } from "./mass-component";
 export type { MassComponent } from "./mass-component";
 import {
@@ -35,7 +36,9 @@ import {
   tankFractions,
   tankState,
 } from "../flight/fuel-loading";
-const massBudgets: Record<AircraftId, MassComponent[]> = {
+type BaseDesign = Exclude<AircraftId, "tern">;
+const massBudgets: Record<BaseDesign, MassComponent[]> = {
+  tomcat: tomcatMassBudget,
   f15c: f15cMassBudget,
   heron: heronMassBudget,
   finch: finchMassBudget,
@@ -141,6 +144,7 @@ export function massProperties(
   };
 }
 const geometries = {
+  tomcat: tomcatGeometry,
   f15c: f15cGeometry,
   heron: heronGeometry,
   finch: finchGeometry,
@@ -149,6 +153,7 @@ const geometries = {
   stormbird: stormbirdGeometry,
 };
 const polars = {
+  tomcat: tomcatAerodynamics,
   f15c: f15cAerodynamics,
   heron: heronAerodynamics,
   finch: finchAerodynamics,
@@ -157,6 +162,7 @@ const polars = {
   stormbird: stormbirdAerodynamics,
 };
 const propulsion = {
+  tomcat: tomcatPropulsion,
   f15c: f15cPropulsion,
   heron: heronPropulsion,
   finch: finchPropulsion,
@@ -165,6 +171,16 @@ const propulsion = {
   stormbird: stormbirdPropulsion,
 };
 function createAircraftDesign(id: AircraftId) {
+  // The Tern is a visual aircraft with the game's existing Peregrine handling.
+  if (id === "tern") return {
+    ...buildDesign("peregrine"), id,
+    // One engine on the centreline. The twin's lower thrust line lifts the nose too early on the Tern's gear.
+    propulsion: { ...propulsion.peregrine, thrustCenter: [0, -0.026, 7.97] as const },
+    provenance: "Tern 27 uses the Peregrine game flight profile with its own thrust line, visual rig and ground contacts.",
+  };
+  return buildDesign(id);
+}
+function buildDesign(id: BaseDesign) {
   const geometry = geometries[id],
     referenceMassBudget = massBudgets[id],
     massBudget = calibratedMassBudget(id, referenceMassBudget);
@@ -196,6 +212,7 @@ function createAircraftDesign(id: AircraftId) {
     propulsion: propulsion[id],
     neutralPointZ,
     trimSpeed:
+      id === "tomcat" ? 120 :
       id === "f15c" ? 145 :
       id === "finch" || id === "heron"
         ? id === "heron" ? 65 : 34
@@ -205,6 +222,7 @@ function createAircraftDesign(id: AircraftId) {
             ? 80
             : 90,
     assistClimbPitch:
+      id === "tomcat" ? 0.54 :
       id === "f15c" ? 0.62 :
       id === "finch" || id === "heron"
         ? id === "heron" ? 0.26 : 0.3
@@ -233,7 +251,9 @@ function createAircraftDesign(id: AircraftId) {
       forwardCG - 0.02 * geometry.meanAerodynamicChord,
       neutralPointZ - 0.03 * geometry.meanAerodynamicChord,
     ],
-    provenance: id === "f15c"
+    provenance: id === "tomcat"
+      ? "Tomcat 205 game model. Estimated mass distribution, internal tank boxes, variable-sweep polar and engine map for the subsonic island simulation. No flight-test calibration."
+      : id === "f15c"
       ? "F-15C reference-scale CAD reconstruction; saved STEP wing sections with a declared centerline continuation. Attached-flow lift slope transferred from the private low-speed wing-only solver. Estimated dry mass allocations/inertia, internal equivalent fuel boxes, neutral point, whole-aircraft polar, control derivatives, twin-engine thrust map and fuel flow. Island subsonic cap; no supersonic CFD, production-airfoil, flight-test or certification claim."
       : id === "heron"
       ? "Original CAD utility turboprop based on Grand Caravan dimensions and shaft-power class. CAD planform, incidence, washout and fuel envelopes; private-lab attached-flow wing lift calibration and analytical tail stability. Estimated masses, whole-aircraft drag, stall limits, flap increments and turboprop altitude lapse; not flight-test calibrated."
@@ -241,7 +261,7 @@ function createAircraftDesign(id: AircraftId) {
   };
 }
 const designs = Object.fromEntries(
-  (["finch", "peregrine", "aurelia", "stormbird", "heron", "f15c"] as const).map((id) => [
+  (["finch", "peregrine", "aurelia", "stormbird", "heron", "f15c", "tomcat", "tern"] as const).map((id) => [
     id,
     createAircraftDesign(id),
   ]),

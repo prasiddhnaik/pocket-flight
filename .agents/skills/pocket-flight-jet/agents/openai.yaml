@@ -1,0 +1,4 @@
+interface:
+  display_name: "Pocket Flight Jet Workshop"
+  short_description: "Build a jet with Blender, UV and in-game checks"
+  default_prompt: "Use $pocket-flight-jet to build or continue my aircraft in the current game. Inspect existing files first. Ask one unresolved design question at a time with a recommendation. Use the stage's Blender skills, check the math, inspect the actual result and fix and retest defects through the requested scope."

@@ -6,7 +6,7 @@ import { Pilot } from "../../src/aircraft/pilot";
 import { moveHeronSeats } from "../../src/aircraft/aircraft";
 import { FINCH_ATTACK_ROOT, finchAttackStores } from "../../src/aircraft/finch/attack";
 import { addAircraftStores } from "../../src/aircraft/aircraft-stores";
-import { faces } from "./geometry";
+import { faces, skinPoints, Tree, type SkinPoint } from "./geometry";
 import { joints, poses } from "./checks";
 
 export const airframeIds = ["finch", "finch-attack", "heron"] as const;
@@ -20,7 +20,7 @@ const limits = {
 } as const;
 const cm = (m: number) => (m * 100).toFixed(1);
 
-async function airframe(id: AirframeId) {
+export async function airframe(id: AirframeId) {
   const group = new T.Group();
   const { scene } = await loadGeometryOnly(new URL(`../../public/assets/${id === "heron" ? "heron-ut9" : "finch-u2"}.glb`, import.meta.url));
   group.add(scene);
@@ -29,13 +29,11 @@ async function airframe(id: AirframeId) {
     scene.getObjectByName("Finch_U2")!.name = FINCH_ATTACK_ROOT;
     if (!addAircraftStores(scene, "finch", finchAttackStores())) throw new Error("Finch attack stores did not attach");
   }
-  const glass: T.Object3D[] = [], seat: T.Object3D[] = [];
+  const glass: T.Mesh[] = [], seat: T.Mesh[] = [];
   const roof = id === "heron" ? /^(Cabin_liner|Windshield|Windshield_post|Window_frames)$/ : /^Glass_Cabin/;
   const seatPart = id === "heron" ? /^Seat_(cushion|back)_0_-1$/ : /^Seat_Left/;
   scene.traverse((node) => {
     if (!(node instanceof T.Mesh)) return;
-    // Rays leave the eye from inside the cabin, so every surface has to answer from both sides.
-    node.material = new T.MeshBasicMaterial({ side: T.DoubleSide });
     let named: T.Object3D | null = node;
     while (named && !seatPart.test(named.name) && named !== scene) named = named.parent;
     if (roof.test(node.name)) glass.push(node);
@@ -48,18 +46,29 @@ async function airframe(id: AirframeId) {
   const around = new T.Box3().setFromCenterAndSize(new T.Vector3(...pilot.seat.eye), new T.Vector3(1.6, 2.4, 2));
   return { group, pilot, glass: near(glass, around), seat: near(seat, around) };
 }
-function near(meshes: T.Object3D[], box: T.Box3) {
-  const positions: number[] = [];
-  for (const mesh of meshes) for (const f of faces(mesh).faces) if (f.box.intersectsBox(box)) positions.push(...[f.triangle.a, f.triangle.b, f.triangle.c].flatMap((v) => v.toArray()));
-  const geometry = new T.BufferGeometry().setAttribute("position", new T.Float32BufferAttribute(positions, 3));
-  return [new T.Mesh(geometry, new T.MeshBasicMaterial({ side: T.DoubleSide }))];
+const near = (meshes: T.Mesh[], box: T.Box3) => new Tree(meshes.flatMap((mesh) => faces(mesh).faces.filter((f) => f.box.intersectsBox(box))));
+
+/** The smallest gap in metres from the head and shoulders to the canopy, along rays from the eye. Negative is through it. */
+export function headroom(eye: T.Vector3, points: SkinPoint[], canopy: Tree) {
+  const ray = new T.Ray(eye);
+  let gap = Infinity;
+  for (const p of points) {
+    if (!/^(head|neck|clavicle_.|chest|upperarm_.)$/.test(p.part)) continue;
+    const length = ray.direction.subVectors(p.at, eye).length();
+    if (length < 0.03 || length > 0.6) continue;
+    ray.direction.normalize();
+    // Glass farther off than the smallest gap so far cannot lower it.
+    const hit = canopy.hit(ray, gap + length, 0);
+    if (hit) gap = Math.min(gap, hit.distance - length);
+  }
+  return gap;
 }
 
 /** Checks one airframe in every control pose, outside and from the seat. */
 export async function checkAirframe(id: AirframeId): Promise<AirframeReport> {
   const start = performance.now(), l = limits[id === "heron" ? "heron" : "finch"];
   const { group, pilot, glass, seat } = await airframe(id);
-  const ray = new T.Raycaster(), issues: string[] = [];
+  const issues: string[] = [];
   for (const pose of poses) for (const firstPerson of [false, true]) {
     pilot.setFirstPerson(firstPerson); pilot.update(pose.c); group.updateMatrixWorld(true);
     const view = firstPerson ? "seat" : "outside", at = `${pose.name} ${view}`;
@@ -70,29 +79,19 @@ export async function checkAirframe(id: AirframeId): Promise<AirframeReport> {
     }
     // The head folds away from the seat, where the camera sits inside the helmet: body checks are outside only.
     if (firstPerson) continue;
-    const points = faces(pilot.root, true).points;
+    const points = skinPoints(pilot.root);
     const eye = new T.Vector3(...pilot.seat.eye).add(new T.Vector3(...(pilot.seat.outside ?? [0, 0, 0])));
-    let canopy = Infinity;
-    for (const p of points) {
-      if (!/^(head|neck|clavicle_.|chest|upperarm_.)$/.test(p.part)) continue;
-      const d = p.at.clone().sub(eye), length = d.length();
-      if (length < 0.03 || length > 0.6) continue;
-      ray.set(eye, d.normalize());
-      const hit = ray.intersectObjects(glass, false)[0];
-      if (hit) canopy = Math.min(canopy, hit.distance - length);
-    }
+    const canopy = headroom(eye, points, glass);
     if (canopy < l.canopy) issues.push(`${at}: head through the canopy by ${cm(-canopy)} cm`);
     const hips = pilot.locate("hips");
-    ray.set(hips, new T.Vector3(0, -1, 0));
-    const cushion = ray.intersectObjects(seat, false)[0]?.point.y;
-    const sunk = cushion === undefined ? Infinity : cushion - Math.min(...points.filter((p) => p.part === "hips").map((p) => p.at.y));
-    if (sunk > l.cushion) issues.push(`${at}: hips ${cushion === undefined ? "not over the seat" : `${cm(sunk)} cm into the cushion`}`);
+    const below = seat.hit(new T.Ray(hips, new T.Vector3(0, -1, 0)), Infinity, 0);
+    const sunk = below === undefined ? Infinity : hips.y - below.distance - Math.min(...points.filter((p) => p.part === "hips").map((p) => p.at.y));
+    if (sunk > l.cushion) issues.push(`${at}: hips ${below === undefined ? "not over the seat" : `${cm(sunk)} cm into the cushion`}`);
     const chest = pilot.locate("chest");
     const back = Math.max(...points.filter((p) => /^(spine|chest)$/.test(p.part) && Math.abs(p.at.y - chest.y) < 0.05).map((p) => p.at.z));
-    ray.set(new T.Vector3(chest.x, chest.y, back - 0.05), new T.Vector3(0, 0, 1));
-    const face = ray.intersectObjects(seat, false)[0]?.point.z;
-    const gap = face === undefined ? Infinity : face - back;
-    if (gap < l.back[0] || gap > l.back[1]) issues.push(`${at}: back ${face === undefined ? "has no seat back behind it" : `${cm(gap)} cm from the seat back`}`);
+    const behind = seat.hit(new T.Ray(new T.Vector3(chest.x, chest.y, back - 0.05), new T.Vector3(0, 0, 1)), Infinity, 0);
+    const gap = behind === undefined ? Infinity : behind.distance - 0.05;
+    if (gap < l.back[0] || gap > l.back[1]) issues.push(`${at}: back ${behind === undefined ? "has no seat back behind it" : `${cm(gap)} cm from the seat back`}`);
   }
   pilot.dispose();
   return { id, verdict: issues.length ? "REVIEW" : "PASS", issues, seconds: (performance.now() - start) / 1000 };

@@ -34,3 +34,19 @@ test("world animation is repeatable and independent of render frame rate", async
   expect(states[0].positions).toEqual(states[1].positions);
   states[0].sky.forEach((value, i) => expect(value).toBeCloseTo(states[1].sky[i], 8));
 });
+
+test("windsocks point downwind on rotated airfields and droop in calm air", async () => {
+  const { makeWorld } = await import("../src/world/world");
+  const scene = new T.Scene();
+  const world = makeWorld(scene);
+  const wind = new T.Vector3(6, 0, -8);
+  world.update(0, false, wind);
+  for (const field of ["Palm Bay", "Needle Point"]) {
+    const flag = scene.getObjectByName(field + " windsock")!;
+    const direction = new T.Vector3(1, 0, 0).applyQuaternion(flag.getWorldQuaternion(new T.Quaternion()));
+    expect(direction.dot(wind.clone().normalize())).toBeCloseTo(1, 5);
+  }
+  world.update(1, false, new T.Vector3());
+  expect(scene.getObjectByName("Palm Bay windsock")!.rotation.z).toBeLessThan(-1);
+  world.dispose();
+});

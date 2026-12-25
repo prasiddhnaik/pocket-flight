@@ -24,6 +24,9 @@ test("hangar configurations respect every aircraft's available systems", () => {
     const clean = previewConfiguration(aircraft, "clean");
     const landing = previewConfiguration(aircraft, "landing");
     const inspect = previewConfiguration(aircraft, "inspect");
+    expect(capabilities.cannon).toBe(aircraft === "f15c" || aircraft === "tomcat");
+    expect(capabilities.nozzles).toBe(aircraft === "f15c");
+    expect(capabilities.burner).toBe(["tomcat", "peregrine", "stormbird", "f15c", "tern"].includes(aircraft));
     expect(clean.gear).toBe(!capabilities.gear);
     expect(landing.gear).toBe(true);
     expect(landing.flaps).toBe(capabilities.flaps ? 1 : 0);

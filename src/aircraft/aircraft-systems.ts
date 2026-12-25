@@ -1,3 +1,4 @@
+import { tomcatSystems } from "./tomcat/systems";
 import { finchSystems } from "./finch/systems";
 import { peregrineSystems } from "./peregrine/systems";
 import { aureliaSystems } from "./aurelia/systems";
@@ -9,10 +10,12 @@ import { heronSystems } from "./heron/systems";
 // Aircraft-specific concept allowances. These are not manufacturer equipment
 // specifications, and electrical/hydraulic power draw is not simulated yet.
 export const aircraftSystems = {
+  tomcat: tomcatSystems,
   f15c: f15cSystems,
   heron: heronSystems,
   finch: finchSystems,
   peregrine: peregrineSystems,
+  tern: { ...peregrineSystems, model: "Tern 27" },
   aurelia: aureliaSystems,
   stormbird: stormbirdSystems,
 } satisfies Record<

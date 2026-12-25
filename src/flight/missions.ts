@@ -1,6 +1,9 @@
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
+import type { AircraftId } from "../aircraft/aircraft";
+import type { FlightPhysics } from "./physics";
 export type MissionId =
   | "discovery"
+  | "approach"
   | "island"
   | "canyon"
   | "short"
@@ -19,6 +22,8 @@ export type Mission = {
   icon: string;
   airStart: boolean;
   short?: boolean;
+  carrier?: boolean;
+  stormwatch?: boolean;
   land?: string;
   rings: Vector3[];
   par: number;
@@ -46,6 +51,20 @@ export const missions: Mission[] = [
       v(-260, 60, 630),
     ],
     par: 230,
+  },
+  {
+    id: "approach",
+    name: "Final approach",
+    eyebrow: "LANDING SCHOOL",
+    description:
+      "Start lined up with Palm Bay in light wind. Follow the glide lights, ease the nose up and brake to a stop.",
+    duration: "1 min",
+    difficulty: "Easy",
+    icon: "landing",
+    airStart: true,
+    land: "Palm Bay",
+    rings: [],
+    par: 60,
   },
   {
     id: "island",
@@ -168,6 +187,38 @@ export const missions: Mission[] = [
     par: 0,
   },
 ];
+export const freeFlight = missions.find((mission) => mission.id === "free")!;
+// Measured along Palm Bay's departure line with both full and fine pitch
+// at the indicated rotation speed. The Heron needs most of the runway.
+const departureGates: Record<AircraftId, [altitude: number, z: number]> = {
+  finch: [40, 410], heron: [32, 640], aurelia: [33, 390], tomcat: [40, 390],
+  f15c: [31, 465], tern: [39, 345], peregrine: [42, 365], stormbird: [38, 355],
+};
+
+export function flightRoute(mission: Mission, aircraft: AircraftId): Mission {
+  if (mission.id !== "discovery") return mission;
+  const [altitude, z] = departureGates[aircraft];
+  const [first, ...rest] = mission.rings;
+  return { ...mission, rings: [v(first.x, altitude, z), ...rest] };
+}
+
+const up = new Vector3(0, 1, 0);
+
+/** Turn a departing mission back toward the islands without reversing the airflow over the wings. */
+export function returnToIslands(p: FlightPhysics, dt: number, returning: boolean) {
+  const { x, z } = p.position;
+  if (p.grounded || p.crashed || Math.hypot(x, z) <= 4000) return false;
+  if (!returning && p.velocity.x * x + p.velocity.z * z <= 0) return false;
+  const error = Math.atan2(x, z) - p.yaw;
+  const angle = Math.atan2(Math.sin(error), Math.cos(error));
+  const limit = MathUtils.degToRad(18) * dt;
+  const turn = MathUtils.clamp(angle, -limit, limit);
+  p.velocity.sub(p.wind).applyAxisAngle(up, turn).add(p.wind);
+  p.yaw += turn;
+  p.updateQuaternion();
+  return Math.abs(angle) > limit;
+}
+
 export type FlightResult = {
   success: boolean;
   title: string;
@@ -176,8 +227,10 @@ export type FlightResult = {
   time: number;
   smoothness: number;
   accuracy: number;
+  touchdown?: { sinkFpm: number; offsetMetres: number };
   health: number;
   mission: string;
+  intercept?: import("./combat/stormwatch").InterceptReport;
 };
 export function scoreFlight(
   time: number,
@@ -202,4 +255,35 @@ export function scoreFlight(
   };
 }
 
-export const combatMission: Mission = { id: "combat", name: "Weapons sandbox", eyebrow: "SANDBOX", description: "Fire rockets and missiles at the Anvil Key dummies", duration: "Open range", difficulty: "Practice", icon: "flag", airStart: false, rings: [], par: 0 };
+export const combatMission: Mission = { id: "combat", name: "Weapons sandbox", eyebrow: "SANDBOX", description: "Depart from the Anvil Key runway for range practice.", duration: "Open range", difficulty: "Practice", icon: "flag", airStart: false, rings: [], par: 0 };
+
+export const carrierMission: Mission = {
+  ...combatMission,
+  name: "USS Nimitz",
+  eyebrow: "WEAPONS SANDBOX",
+  description: "Launch from the flight deck off Anvil Key.",
+  icon: "ship",
+  carrier: true,
+};
+
+export const stormwatchMission: Mission = {
+  ...combatMission,
+  name: "Stormwatch",
+  eyebrow: "AIR COMBAT",
+  icon: "intercept",
+  description: "Intercept six hostile drones in three waves over Anvil Key. Hold Space to pursue and fire L on lock. Use V against incoming missiles.",
+  duration: "3 min",
+  difficulty: "Arcade",
+  airStart: true,
+  stormwatch: true,
+  par: 180,
+};
+
+export const carrierLandingMission: Mission = {
+  ...carrierMission,
+  name: "Carrier landing",
+  eyebrow: "F-14A PRACTICE",
+  description: "Start on final for USS Nimitz with gear and hook down. Catch a wire on the angled deck.",
+  icon: "landing",
+  airStart: true,
+};

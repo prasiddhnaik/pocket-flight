@@ -185,6 +185,20 @@ test("exhaust gas follows engine power, and only jets have it", () => {
   expect(count(1, 1, "heron")).toBe(0);
 });
 
+test("the single-engine Tern emits one exhaust wake but still has two wingtip vortices", () => {
+  const emitted = (id: "tern" | "f15c", changes: Partial<VfxInput>) => {
+    const vfx = fly({ ...flying(id), ...changes }, 1);
+    const count = vfx.stats.clouds.emitted;
+    vfx.dispose();
+    return count;
+  };
+  for (const layer of [{ power: 1, burner: 1 }, { position: new Vector3(0, 2200, 0) }, { damage: 0.8 }]) {
+    expect(emitted("tern", layer)).toBe(30);
+    expect(emitted("f15c", layer)).toBe(60);
+  }
+  expect(emitted("tern", { load: 5 })).toBe(180);
+});
+
 test("the burner makes the exhaust gas stronger than dry power", () => {
   const opacity = (burner: number) => {
     const vfx = fly({ ...flying(), power: 1, burner }, 1);

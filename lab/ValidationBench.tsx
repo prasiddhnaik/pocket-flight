@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { AircraftId } from "../src/aircraft/aircraft";
 import type { Validation } from "./validation";
-import { aircraftCatalog } from "./aircraft";
+import { aircraftCatalog, type LabAircraftId } from "./aircraft";
 import { references } from "../src/flight/flight-reference-data";
 const fmt = (n: number, d = 2) => n.toFixed(d);
 function Plot({
@@ -57,9 +56,9 @@ function Plot({
     </svg>
   );
 }
-export function ValidationBench({ aircraft }: { aircraft: AircraftId }) {
+export function ValidationBench({ aircraft }: { aircraft: LabAircraftId }) {
   const [results, setResults] = useState<
-      Partial<Record<AircraftId, Validation>>
+      Partial<Record<LabAircraftId, Validation>>
     >({}),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");

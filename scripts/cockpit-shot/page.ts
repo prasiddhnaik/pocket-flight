@@ -2,13 +2,14 @@ import * as T from "three";
 import { makeAircraft, type AircraftId } from "../../src/aircraft/aircraft";
 import type { CockpitState } from "../../src/aircraft/cockpit-state";
 import { batchAircraft } from "../../src/aircraft/draw-batches";
+import { flightSuits, presets, setOutfit } from "../../src/aircraft/pilot-outfit";
 import { TernEffects } from "../../src/aircraft/tern/effects";
 import { cockpitEye, poseFlightCamera } from "../../src/flight/game-camera";
 import { FlightPhysics } from "../../src/flight/physics";
 
 export const views = ["seat", "panel", "left", "right", "down", "side", "section", "front", "below", "canopy", "up"] as const;
 export type CockpitView = (typeof views)[number];
-export type CockpitShot = { id: AircraftId; attack: boolean; view: CockpitView; night: boolean; state: Partial<CockpitState> };
+export type CockpitShot = { id: AircraftId; attack: boolean; view: CockpitView; night: boolean; suit: string; state: Partial<CockpitState> };
 declare global {
   interface Window { shoot(shot: CockpitShot, width: number, height: number): Promise<string> }
 }
@@ -41,6 +42,9 @@ function board(id: AircraftId, attack: boolean) {
 }
 
 window.shoot = async (shot, width, height) => {
+  const suit = [...presets, ...flightSuits].find(({ name }) => name === shot.suit);
+  if (shot.suit && !suit) throw new Error(`No suit is called ${shot.suit}`);
+  setOutfit(suit?.outfit ?? null);
   const aircraft = await board(shot.id, shot.attack);
   const s: CockpitState = { ...cruise, night: shot.night, ...shot.state };
   const cut = { side: 0.34, section: 0.1 }[shot.view as "side"];

@@ -10,16 +10,17 @@ import { raycastEveryTriangle } from "./helpers/raycast-every-triangle";
 
 for (const id of airframeIds)
   test(`${id}: the pilot fits the airframe's own seat, canopy and controls`, async () => {
-    const report = await checkAirframe(id);
+    // `bun run fit` tries the locker's other pilots as well.
+    const report = await checkAirframe(id, []);
     expect(report.issues).toEqual([]);
     expect(report.verdict).toBe("PASS");
   }, 30_000);
 
-async function misplaced(id: "finch" | "tomcat" | "f15c", change: Partial<PilotSeat>) {
+async function misplaced(id: "finch" | "tomcat" | "f15c", change: Partial<PilotSeat>, others: string[] = []) {
   const saved = pilotSeats[id];
   try {
     pilotSeats[id] = { ...saved, ...change };
-    const report = await checkAirframe(id);
+    const report = await checkAirframe(id, others);
     expect(report.verdict).toBe("REVIEW");
     return report.issues;
   } finally {
@@ -46,6 +47,14 @@ test("a low, forward Finch pilot is caught in the cushion and away from the seat
     expect(issues).toContain(`${name} outside: hips 8.9 cm into the cushion`);
     expect(issues).toContain(`${name} outside: back 8.8 cm from the seat back`);
   }
+}, 30_000);
+
+test("a slim pilot left forward of the seat back is caught, and one pushed into the headrest", async () => {
+  const forward = await misplaced("f15c", { settle: 0 }, ["Black Widow"]);
+  expect(forward.length).toBeGreaterThan(0);
+  expect(forward.every((issue) => /^Black Widow [\w-]+ outside: back [\d.]+ cm from the seat back$/.test(issue))).toBe(true);
+  const back = await misplaced("tomcat", { settle: 1 }, ["Black Widow"]);
+  expect(back.some((issue) => /^Black Widow [\w-]+ outside: helmet [\d.]+ cm into the headrest$/.test(issue))).toBe(true);
 }, 30_000);
 
 test("a pilot floating over the seat is caught", async () => {

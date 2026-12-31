@@ -3,6 +3,7 @@
 import * as T from "three";
 import { loadGeometryOnly } from "../geometry-loader";
 import { Pilot, pilotSeats } from "../../src/aircraft/pilot";
+import { currentOutfit, outfitChosen, presets, setOutfit, flightSuits } from "../../src/aircraft/pilot-outfit";
 import { JET_SCALE } from "../../src/aircraft/aircraft";
 import { moveSeats } from "../../src/aircraft/outside-seats";
 import { FINCH_ATTACK_ROOT, finchAttackStores } from "../../src/aircraft/finch/attack";
@@ -35,7 +36,7 @@ export const airframeIds = Object.keys(airframes) as AirframeId[];
 export type AirframeReport = { id: AirframeId; verdict: "PASS" | "NEAR PASS" | "REVIEW"; issues: string[]; seconds: number };
 
 // Metres. The seat has to reach the lowest of the hips and thighs, or the pilot hovers.
-const limits = { headroom: 0, touch: 0, hand: 0.05, footSeat: 0.035 };
+const limits = { headroom: 0, headrest: 0, touch: 0, hand: 0.05, footSeat: 0.035 };
 const cm = (m: number) => (m * 100).toFixed(1);
 
 export async function airframe(id: AirframeId) {
@@ -102,14 +103,41 @@ export function contact(points: SkinPoint[], seat: Tree) {
   return rises.length ? rises.sort((a, b) => a - b)[Math.floor(rises.length * 0.75)] : -Infinity;
 }
 
-/** Checks one airframe in every control pose, outside and from the seat. */
-export async function checkAirframe(id: AirframeId): Promise<AirframeReport> {
+/** The gap in metres from the back of the helmet to whatever stands behind it. Negative is in the headrest. */
+export function headrest(points: SkinPoint[], seat: Tree) {
+  const head = points.filter((p) => p.part === "head"), rear = Math.max(...head.map((p) => p.at.z));
+  return Math.min(...head.filter((p) => p.at.z > rear - 0.06).map(({ at }) =>
+    (seat.hit(new T.Ray(at.clone().setZ(at.z - 0.12), new T.Vector3(0, 0, 1)), Infinity, 0)?.distance ?? Infinity) - 0.12));
+}
+
+/** The locker's other bodies: her standard and tailored cuts in full kit, without the vest and in the bomber, and him without the rig. */
+export const otherPilots = ["Tactical", "Valkyrie", "Black Widow", "Nightflare", "Island hopper"];
+
+/** Checks one airframe in every control pose, outside and from the seat, then the other pilots outside. */
+export async function checkAirframe(id: AirframeId, others = otherPilots): Promise<AirframeReport> {
   const start = performance.now(), l = { ...limits, ...airframes[id] };
   const { group, pilot, glass, seat } = await airframe(id);
   const issues: string[] = [];
-  for (const pose of poses) for (const firstPerson of [false, true]) {
+  const chosen = outfitChosen() ? currentOutfit() : null;
+  const looks = others.map((name) => {
+    const look = [...presets, ...flightSuits].find((p) => p.name === name);
+    if (!look) throw new Error(`No outfit is called ${name}`);
+    return { name: `${name} `, outfit: look.outfit, views: [false] };
+  });
+  try {
+    for (const { name, outfit, views } of [{ name: "", outfit: null, views: [false, true] }, ...looks]) {
+      setOutfit(outfit);
+      for (const pose of poses) for (const firstPerson of views) inspect(name, pose, firstPerson);
+    }
+  } finally {
+    setOutfit(chosen);
+    pilot.dispose();
+  }
+  return { id, verdict: issues.length ? "REVIEW" : "PASS", issues, seconds: (performance.now() - start) / 1000 };
+
+  function inspect(look: string, pose: (typeof poses)[number], firstPerson: boolean) {
     pilot.setFirstPerson(firstPerson); pilot.update(pose.c); group.updateMatrixWorld(true);
-    const view = firstPerson ? "seat" : "outside", at = `${pose.name} ${view}`;
+    const view = firstPerson ? "seat" : "outside", at = `${look}${pose.name} ${view}`;
     for (const j of joints(pilot, pose.c)) {
       if (j.handMiss > l.hand) issues.push(`${at}: ${j.side} hand misses ${cm(j.handMiss)} cm`);
       const foot = firstPerson ? l.footSeat : l.footOutside;
@@ -120,7 +148,9 @@ export async function checkAirframe(id: AirframeId): Promise<AirframeReport> {
     const canopy = headroom(eye, points, glass);
     if (canopy < l.headroom) issues.push(`${at}: head or arms through the canopy by ${cm(-canopy)} cm`);
     // From the seat the head folds away, with the camera inside the helmet, and the cockpit has its own seat.
-    if (firstPerson) continue;
+    if (firstPerson) return;
+    const rest = headrest(points, seat);
+    if (rest < l.headrest) issues.push(`${at}: helmet ${cm(-rest)} cm into the headrest`);
     const hips = pilot.locate("hips");
     const below = seat.hit(new T.Ray(hips, new T.Vector3(0, -1, 0)), Infinity, 0);
     const sunk = below === undefined ? Infinity : hips.y - below.distance - Math.min(...points.filter((p) => p.part === "hips").map((p) => p.at.y));
@@ -133,11 +163,9 @@ export async function checkAirframe(id: AirframeId): Promise<AirframeReport> {
     const gap = behind === undefined ? Infinity : behind.distance - 0.05;
     if (gap < l.back[0] || gap > l.back[1]) issues.push(`${at}: back ${behind === undefined ? "has no seat back behind it" : `${cm(gap)} cm from the seat back`}`);
   }
-  pilot.dispose();
-  return { id, verdict: issues.length ? "REVIEW" : "PASS", issues, seconds: (performance.now() - start) / 1000 };
 }
 
 export function airframeText(report: AirframeReport) {
-  const unique = [...new Set(report.issues.map((i) => i.replace(/^[\w-]+ (outside|seat): /, "$1: ").replace(/[\d.]+ cm/, "… cm")))];
-  return [`${report.id}: ${report.verdict} | airframe seat | ${report.seconds.toFixed(2)} s | ${poses.length} poses × outside and seat`, ...unique.slice(0, 4).map((i) => `    ${i}`), `  ${report.issues.length} findings in --json.`].join("\n");
+  const unique = [...new Set(report.issues.map((i) => i.replace(/^[\w -]+ (outside|seat): /, "$1: ").replace(/[\d.]+ cm/, "… cm")))];
+  return [`${report.id}: ${report.verdict} | airframe seat | ${report.seconds.toFixed(2)} s | ${poses.length} poses × outside and seat, ${1 + otherPilots.length} pilots`, ...unique.slice(0, 4).map((i) => `    ${i}`), `  ${report.issues.length} findings in --json.`].join("\n");
 }

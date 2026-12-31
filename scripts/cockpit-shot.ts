@@ -1,7 +1,7 @@
 // Pictures of any aircraft's cockpit and seated pilot with the game's own materials and live screens, without opening the game.
 // bun run cockpit:shot heron,finch --view seat,panel,side --out output/cockpits
 // Views: seat (the game's cockpit camera), panel (holding Z), left, right, down, up, canopy (from outside), side (near wall cut away), section (cut through the left thigh) and front.
-// --state takes JSON over a cruise, such as '{"flaps":1,"power":0}'. --night and --attack do as they say.
+// --state takes JSON over a cruise, such as '{"flaps":1,"power":0}'. --suit takes a locker outfit, such as Nightflare. --night and --attack do as they say.
 import { chromium } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -12,7 +12,7 @@ import type { CockpitShot, CockpitView } from "./cockpit-shot/page";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   view: { type: "string", default: "seat" }, out: { type: "string", default: "output/cockpits" }, state: { type: "string", default: "{}" },
-  night: { type: "boolean", default: false }, attack: { type: "boolean", default: false }, tag: { type: "string", default: "" },
+  night: { type: "boolean", default: false }, attack: { type: "boolean", default: false }, tag: { type: "string", default: "" }, suit: { type: "string", default: "" },
 } });
 const known: Record<AircraftId, true> = { finch: true, heron: true, aurelia: true, peregrine: true, stormbird: true, f15c: true, tomcat: true, tern: true };
 const ids = (positionals[0] === "all" ? Object.keys(known) : (positionals[0] ?? "").split(",")) as AircraftId[];
@@ -43,7 +43,7 @@ try {
   await page.goto(server.url.href);
   await page.waitForFunction(() => "shoot" in window);
   for (const id of ids) for (const view of values.view.split(",")) {
-    const shot: CockpitShot = { id, attack: values.attack, view: view as CockpitView, night: values.night, state: JSON.parse(values.state) };
+    const shot: CockpitShot = { id, attack: values.attack, view: view as CockpitView, night: values.night, suit: values.suit, state: JSON.parse(values.state) };
     const data = await page.evaluate((one) => window.shoot(one, 1280, 720), shot);
     const out = resolve(values.out, `${[id, values.tag, view].filter(Boolean).join("-")}.jpg`);
     await Bun.write(out, Buffer.from(data.split(",")[1], "base64"));

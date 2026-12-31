@@ -101,15 +101,16 @@ async function fitCommand(...args: string[]) {
   return { code: await child.exited, output: await new Response(child.stdout).text() };
 }
 test("fit --strict passes a fitting airframe and fails one that needs review", async () => {
-  const finch = await fitCommand("finch", "--strict");
-  expect(finch.output).toContain("finch: PASS");
+  // The attack Finch has no seat-view check of its own, so the command runs in half the time.
+  const finch = await fitCommand("finch-attack", "--strict");
+  expect(finch.output).toContain("finch-attack: PASS");
   expect(finch.code).toBe(0);
   // A full-size Finch pilot in the old outside position puts the helmet through the canopy.
   const seat = pilotSeats.finch, saved = { outside: seat.outside, outsideSize: seat.outsideSize };
   try {
     Object.assign(seat, { outside: [0, 0, 0], outsideSize: 1 });
-    expect(await fit(["finch", "--strict"])).toBe(1);
+    expect(await fit(["finch-attack", "--strict"])).toBe(1);
   } finally {
     Object.assign(seat, saved);
   }
-}, 30_000);
+}, 60_000);

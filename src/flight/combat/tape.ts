@@ -20,7 +20,7 @@ export type CombatFrame = {
   down: string[];
   /** Rounds left on each station. */
   stores: number[];
-  /** Rounds in flight: id, 0 rocket or 1 missile, position, velocity. */
+  /** Rounds in flight: id, body (see BODIES), position, velocity, optional unlit flag and signed Jolt puff. */
   rounds: number[][];
   /** Stormwatch slots: position, velocity and bank. Old tapes use range orbits. */
   tracks?: number[][];
@@ -32,6 +32,8 @@ export type CombatFrame = {
 type TapeFrame = { t: number; combat?: CombatFrame };
 
 const SURFACES: BlastSurface[] = ["ground", "water", "air"];
+// Position is the saved code, so only add to the end.
+const BODIES = ["rocket", "air-to-air", "rime-2", "halcyon", "jolt"];
 const metres = (n: number) => Math.round(n * 100) / 100;
 // Smoke from anything older than this has already cleared.
 const SETTLE = 6;
@@ -57,9 +59,10 @@ export function captureCombat(simulation: CombatSimulation, blasts: number[][], 
     stores: simulation.stations.map((station) => station.remaining),
     rounds: simulation.visibleRounds.map((round) => [
       round.id,
-      round.kind === "rocket" ? 0 : 1,
+      round.kind === "rocket" ? 0 : Math.max(1, BODIES.indexOf(round.store ?? "")),
       metres(round.position.x), metres(round.position.y), metres(round.position.z),
       metres(round.velocity.x), metres(round.velocity.y), metres(round.velocity.z),
+      ...(round.pulse ? [0, round.pulse] : round.coasting ? [1] : []),
     ]),
     blasts,
   };
@@ -128,6 +131,9 @@ export class ReplayCombat {
       return {
         id: round[0],
         kind: round[1] === 0 ? "rocket" : "missile",
+        store: BODIES[round[1]],
+        coasting: round[8] === 1,
+        pulse: round[9],
         position: new Vector3(round[2], round[3], round[4]).addScaledVector(velocity, since),
         velocity,
         age: 0,

@@ -10,6 +10,9 @@ import type { FinchVariant } from "../aircraft/finch/attack";
 import { initialJetInput } from "../aircraft/jet-effects";
 import { makeAircraft } from "../aircraft/aircraft";
 import { batchAircraft, trimShadowCasters } from "../aircraft/draw-batches";
+import { FarParts, loadFarModel, type FarModel } from "../aircraft/far-model";
+import { PILOT_FAR_URL } from "../aircraft/pilot";
+import { STORMBIRD_FAR_URL } from "../aircraft/stormbird/stormbird-config";
 import { FlightPhysics } from "./physics";
 import { setupEngineOut } from "./engine-out";
 import { setupRunwayApproach } from "./runway-approach";
@@ -114,6 +117,8 @@ export class PocketFlight {
   private vfxViewport = new T.Vector2();
   private result: FlightResult | null = null;
   private disposed = false;
+  private farParts: FarParts | null = null;
+  private farPilot: FarModel | null = null;
   private reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   get replayLibrary() {
@@ -347,6 +352,8 @@ export class PocketFlight {
     }
     this.lightenAircraft(next);
     this.scene.remove(this.aircraft.group);
+    this.farParts?.dispose();
+    this.farParts = null;
     this.aircraft.dispose();
     this.aircraft = next;
     this.scene.add(next.group);
@@ -358,6 +365,19 @@ export class PocketFlight {
   private lightenAircraft(aircraft: AircraftModel) {
     trimShadowCasters(aircraft.group, this.world.shadowTexel);
     batchAircraft(aircraft);
+    // The full models draw until these arrive, and still do if they fail.
+    const skipped = (error: unknown) => console.warn("Distant models are unavailable", error);
+    if (aircraft.pilot && !this.farPilot) loadFarModel(PILOT_FAR_URL).then((model) => { this.farPilot = model; }, skipped);
+    if (aircraft.id === "stormbird")
+      loadFarModel(STORMBIRD_FAR_URL).then((model) => {
+        if (this.aircraft === aircraft && !this.disposed) this.farParts = new FarParts(aircraft.group, model);
+      }, skipped);
+  }
+  /** Simplifies whatever is too far away to show the difference. */
+  private updateDetail() {
+    const pixels = this.renderer.domElement.height;
+    this.farParts?.update(this.camera, pixels);
+    if (this.farPilot) this.aircraft.pilot?.setDetail(this.farPilot, this.camera, pixels);
   }
   // Programs otherwise compile on first draw: takeoff dust, flames, rings and
   // dusk would each stall a frame. Compile hidden objects and night lighting
@@ -1145,6 +1165,7 @@ export class PocketFlight {
       this.world.updateCarrier(position, flight?.deckMotion, flight?.recovery.cable(position, quaternion));
     }
     this.world.focusSun(this.aircraft.group.position);
+    this.updateDetail();
     this.renderer.render(this.scene, this.camera);
     this.replayVideo.draw(this.renderer.domElement);
     if (this.mode === "replay" && this.replayEnded) {
@@ -1260,6 +1281,7 @@ export class PocketFlight {
     cancelAnimationFrame(this.frame);
     window.removeEventListener("resize", this.resize);
     this.input.dispose();
+    this.farParts?.dispose();
     this.aircraft.dispose();
     this.vfx.dispose();
     this.cannon.dispose();

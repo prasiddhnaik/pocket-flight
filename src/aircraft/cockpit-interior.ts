@@ -1,5 +1,6 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { nearOf } from "./far-model";
 
 export type CockpitCarve = {
   /** Corners of the old cabin in the flight model's own units. */
@@ -91,14 +92,16 @@ export class CockpitInterior<State> {
     const point = new T.Vector3();
     const seen = new Set<T.BufferGeometry>();
     this.aircraft.traverse((node) => {
-      if (!(node instanceof T.Mesh) || seen.has(node.geometry)) return;
-      const whole = node.geometry.index;
+      if (!(node instanceof T.Mesh)) return;
+      const geometry = nearOf(node.geometry);
+      if (seen.has(geometry)) return;
+      const whole = geometry.index;
       if (!whole) return;
       for (let cursor: T.Object3D | null = node; cursor; cursor = cursor.parent)
         if (box.keep.test(String(cursor.userData.name ?? cursor.name))) return;
-      seen.add(node.geometry);
+      seen.add(geometry);
       local.multiplyMatrices(toRoot, node.matrixWorld);
-      const position = node.geometry.getAttribute("position");
+      const position = geometry.getAttribute("position");
       const inside = new Uint8Array(position.count);
       for (let i = 0; i < position.count; i++) {
         point.fromBufferAttribute(position, i).applyMatrix4(local);
@@ -111,7 +114,7 @@ export class CockpitInterior<State> {
         if (!gone) kept.push(a, b, c);
       }
       if (kept.length < whole.count)
-        this.carved.push({ geometry: node.geometry, whole: whole as T.BufferAttribute, open: new T.BufferAttribute(new Uint32Array(kept), 1) });
+        this.carved.push({ geometry, whole: whole as T.BufferAttribute, open: new T.BufferAttribute(new Uint32Array(kept), 1) });
     });
   }
   private show() {

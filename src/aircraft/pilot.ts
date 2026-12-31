@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import type { AircraftId } from "./aircraft";
 import { cockpitSpecs } from "./cockpit-specs";
+import { farGeometry, looksFar, type FarModel } from "./far-model";
 import rig from "./pilot-rig.json";
 import measured from "./pilot-seats.json";
 import { PilotSkeleton, type HoldName } from "./pilot-skeleton";
@@ -10,6 +11,8 @@ import { dress, marksShown, onOutfit, partOf, seated, shape, wornOf } from "./pi
 
 /** Built by scripts/build-pilot.py and scripts/refine-pilot.py from "Fighter Pilot Character" by SoftNote (CC-BY-4.0). */
 export const PILOT_URL = "/assets/pilot/fighter-pilot.glb";
+/** Built by scripts/build-far-models.ts from the same file. */
+export const PILOT_FAR_URL = "/assets/pilot/fighter-pilot-far.bin";
 
 type V = readonly [number, number, number];
 type Q = readonly [number, number, number, number];
@@ -81,6 +84,10 @@ const AFT = new T.Vector3(0, 0, -1);
 const FOLDED = 1e-3;
 const SEAT_VIEW_BONE = /^(hips|thigh_.|knee_.|shin_.|foot_.|upperarm_.|upperroll\d_.|elbow_.|forearm_.|foreroll\d_.|hand_.|(thumb|index|middle|ring|little)\d_.)$/;
 const seatViewGeometry = new WeakMap<T.BufferGeometry, T.BufferGeometry>();
+/** The distant figure, shared like the full one. */
+const farFigure = new WeakMap<T.BufferGeometry, T.BufferGeometry | null>();
+/** Metres from the pilot's middle to the nearest of them. */
+const REACH = 1;
 
 let source: Promise<GLTF> | null = null;
 export function loadPilot() {
@@ -154,6 +161,7 @@ export class Pilot {
   skeleton: PilotSkeleton | null = null;
   private meshes: { mesh: T.SkinnedMesh; whole: T.BufferGeometry; inverses: T.Matrix4[]; folded: T.Matrix4[] }[] = [];
   private firstPerson = false;
+  private far: FarModel | null = null;
   private disposed = false;
   private marks: T.Object3D | null = null;
   private stopListening: () => void = () => {};
@@ -200,7 +208,7 @@ export class Pilot {
     if (this.marks) this.marks.visible = marksShown();
     const clear = this.firstPerson && this.seat.clearSeatView;
     for (const { mesh, whole, inverses, folded } of this.meshes) {
-      const worn = wornOf(whole);
+      const worn = wornOf(this.farOf(mesh.name, whole) ?? whole);
       mesh.geometry = clear ? seatViewOf(mesh, worn) : worn;
       shape(mesh, body);
       mesh.skeleton.boneInverses = clear ? folded : inverses;
@@ -286,6 +294,20 @@ export class Pilot {
     // Where the eye was before the head folded away.
     const point = name && this.skeleton ? this.skeleton.position(this.skeleton.bone(name)) : this.eye.clone();
     return point.multiplyScalar(this.size).add(this.root.position);
+  }
+  private farOf(name: string, whole: T.BufferGeometry) {
+    if (!this.far || this.firstPerson) return null;
+    let figure = farFigure.get(whole);
+    if (figure === undefined) farFigure.set(whole, (figure = farGeometry(whole, this.far.meshes.get(name))));
+    return figure;
+  }
+  /** Draws the simpler figure from `model` whenever the camera is too far away to tell. */
+  setDetail(model: FarModel, camera: T.PerspectiveCamera, pixels: number) {
+    if (!this.skeleton) return;
+    const far = looksFar(model.error, camera, this.root, REACH, pixels, !!this.far);
+    if (far === !!this.far) return;
+    this.far = far ? model : null;
+    this.show();
   }
   setFirstPerson(on: boolean) {
     if (on === this.firstPerson) return;

@@ -1,6 +1,8 @@
 import type { JetLayout } from "../jet-effects";
 import geometry from "./stormbird-geometry.json";
 
+/** Built by scripts/build-far-models.ts from the runtime model. */
+export const STORMBIRD_FAR_URL = "/assets/stormbird-hx40-far.bin";
 export const STORMBIRD_CENTER = geometry.centerOffsetY;
 // Provisional seated pilot eye datum: CAD (0, 5.28, 2.78), before the body offset.
 export const STORMBIRD_PILOT_EYE: [number, number, number] = [

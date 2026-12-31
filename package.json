@@ -17,6 +17,7 @@
     "pilot:check": "bun scripts/check-pilot-rig.ts",
     "fit": "bun scripts/fit.ts",
     "scenery:tree-lod": "bun scripts/build-tree-lod.ts",
+    "far:build": "bun scripts/build-far-models.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "bun test --timeout 30000 ./tests",

@@ -1,0 +1,78 @@
+import { expect, test } from "bun:test";
+import * as T from "three";
+import { loadGeometryOnly } from "../scripts/geometry-loader";
+import { FarParts, farGeometry, looksFar, nearOf, unpackFarModel } from "../src/aircraft/far-model";
+import { partOf } from "../src/aircraft/pilot-outfit";
+
+const asset = (path: string) => new URL(`../public/assets/${path}`, import.meta.url);
+const far = async (path: string) => unpackFarModel(await Bun.file(asset(path)).arrayBuffer());
+
+test.each([
+  ["stormbird-hx40.gltf", "stormbird-hx40-far.bin", 0.06],
+  ["pilot/fighter-pilot.glb", "pilot/fighter-pilot-far.bin", 0.2],
+])("%s has distant triangles made from this version of the model", async (source, distant, share) => {
+  const [{ scene }, model] = await Promise.all([loadGeometryOnly(asset(source), true), far(distant)]);
+  let whole = 0, kept = 0;
+  scene.traverse((mesh) => {
+    if (!(mesh instanceof T.Mesh)) return;
+    const near: T.BufferGeometry = mesh.geometry, entry = model.meshes.get(mesh.name);
+    if (!entry) return;
+    // A null here means the model was rebuilt without `bun run far:build`.
+    const simple = farGeometry(near, entry)!;
+    expect(simple).not.toBeNull();
+    expect(simple.getAttribute("position")).toBe(near.getAttribute("position"));
+    expect(nearOf(simple)).toBe(near);
+    const last = near.getAttribute("position").count;
+    expect(entry.index.every((vertex) => vertex < last)).toBe(true);
+    whole += near.index!.count;
+    kept += entry.index.length;
+    // The silhouette survives: both versions fill the same box.
+    const size = (g: T.BufferGeometry) => new T.Box3().setFromPoints(Array.from(g.index!.array, (i) => new T.Vector3().fromBufferAttribute(g.getAttribute("position"), i))).getSize(new T.Vector3());
+    if (near.index!.count > 60_000) expect(size(simple).distanceTo(size(near))).toBeLessThan(0.05);
+  });
+  expect(kept / whole).toBeLessThan(share);
+  expect(kept).toBeGreaterThan(0);
+}, 30_000);
+
+test("every simplified pilot triangle stays inside one outfit part", async () => {
+  const [{ scene }, model] = await Promise.all([loadGeometryOnly(asset("pilot/fighter-pilot.glb"), true), far("pilot/fighter-pilot-far.bin")]);
+  const body = scene.getObjectByName("Pilot_body") as T.Mesh, index = model.meshes.get("Pilot_body")!.index;
+  for (const name of ["_part", "_kit"]) {
+    const attribute = body.geometry.getAttribute(name);
+    for (let i = 0; i < index.length; i += 3)
+      if (attribute.getX(index[i]) !== attribute.getX(index[i + 1]) || attribute.getX(index[i]) !== attribute.getX(index[i + 2])) throw new Error(`Triangle ${i / 3} spans two ${name} values`);
+  }
+});
+
+test("detail returns when the camera comes close, and a distant view does not flicker at the edge", () => {
+  const near = partOf(new T.PlaneGeometry(2, 2), [0, 2, 1, 2, 3, 1]), mesh = new T.Mesh(near), root = new T.Group();
+  mesh.name = "Hull";
+  root.add(mesh);
+  root.scale.setScalar(2.7); // Measured in the hangar, used in flight.
+  const parts = new FarParts(root, { error: 0.01, meshes: new Map([["Hull", { name: "Hull", source: 6, index: new Uint32Array([0, 2, 1]) }]]) });
+  root.scale.setScalar(1);
+  root.updateMatrixWorld();
+  const camera = new T.PerspectiveCamera(50);
+  const at = (distance: number) => { camera.position.z = distance; parts.update(camera, 1350); return mesh.geometry === near ? "near" : "far"; };
+  const edge = (0.01 * 1350) / (2 * Math.tan(T.MathUtils.degToRad(25)) * 0.5) + Math.SQRT2;
+  expect([at(5), at(edge * 1.02), at(edge * 0.97), at(5)]).toEqual(["near", "far", "far", "near"]);
+  at(100);
+  parts.dispose();
+  expect(mesh.geometry).toBe(near);
+});
+
+test("zooming in or enlarging the model asks for more detail", () => {
+  const root = new T.Group(), camera = new T.PerspectiveCamera(50);
+  camera.position.z = 45;
+  const far = () => { root.updateMatrixWorld(); return looksFar(0.01, camera, root, 1, 1350, false); };
+  expect(far()).toBe(true);
+  camera.fov = 10;
+  expect(far()).toBe(false);
+  camera.fov = 50;
+  root.scale.setScalar(2.7); // The hangar.
+  expect(far()).toBe(false);
+});
+
+test("a mesh from another version of the model keeps its full detail", () => {
+  expect(farGeometry(new T.PlaneGeometry(), { name: "", source: 9, index: new Uint32Array(3) })).toBeNull();
+});

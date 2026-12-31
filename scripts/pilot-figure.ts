@@ -84,8 +84,7 @@ const him: Figure = {
   back: through([0.85, 0], [0.93, 3], [1.02, -2], [1.1, -5], [1.17, -7], [1.26, 0], [1.36, 3], [1.45, 0]),
   sway: through([0.95, 0], [1.12, 4], [1.24, 0]),
   chestForms: [
-    { x: 0.078, y: 1.358, across: 0.046, above: 0.05, below: 0.032, rise: 15 },
-    { x: 0.075, y: 1.283, across: 0.055, above: 0.02, below: 0.03, rise: -6 },
+    { x: 0.088, y: 1.372, across: 0.062, above: 0.05, below: 0.05, rise: 8 },
     { x: 0, y: 1.36, across: 0.017, above: 0.05, below: 0.06, rise: -5 },
     { x: 0, y: 1.2, across: 0.012, above: 0.05, below: 0.05, rise: -2 },
     ...thighs(6),

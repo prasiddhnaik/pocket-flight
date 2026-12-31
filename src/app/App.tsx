@@ -1,5 +1,6 @@
 import { isFighter, supportsCombat } from "../aircraft/weapons/combat-loadouts";
-import { AircraftPicker } from "./AircraftPicker";
+import { MainMenu } from "./MainMenu";
+import { CustomizePanel } from "./CustomizePanel";
 import { deckOutline, nimitz } from "../world/nimitz-layout";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
@@ -29,12 +30,8 @@ import {
   Settings2,
   Shirt,
   Maximize,
-  MapPin,
   Trophy,
   BookOpen,
-  ChevronDown,
-  CircleHelp,
-  MoveUpRight,
   Flag,
   ArrowLeft,
   Heart,
@@ -46,7 +43,7 @@ import { PocketFlight } from "../flight/game";
 import { getMusicTrack, musicTracks } from "../audio/music-tracks";
 import type { MusicTrackId } from "../audio/music-tracks";
 import type { Snapshot } from "../flight/game";
-import { carrierLandingMission, carrierMission, combatMission, freeFlight, missions, stormwatchMission } from "../flight/missions";
+import { carrierLandingMission, carrierMission, combatMission, missions, stormwatchMission } from "../flight/missions";
 import { MANUAL_BONUS, TOTAL_BANDITS } from "../flight/combat/stormwatch";
 import type { Mission, FlightResult } from "../flight/missions";
 import type { AircraftId } from "../aircraft/aircraft";
@@ -297,7 +294,7 @@ export default function App() {
     [selected, setSelected] = useState(missions[0]),
     [fighter, setFighter] = useState<AircraftChoice>("tern"),
     [panel, setPanel] = useState<
-      "missions" | "controls" | "log" | "settings" | "pilot" | "stormwatch" | null
+      "missions" | "controls" | "log" | "settings" | "pilot" | "customize" | "stormwatch" | null
     >(null),
     [paint, setPaint] = useState(() => {
       const requested = new URLSearchParams(location.search).get("paint");
@@ -549,12 +546,22 @@ export default function App() {
     setPanel(null);
     setShow(true);
   };
-  const openStudio = () => {
+  const watchDebut = () => {
+    const dialog = debut.current;
+    if (!dialog) return;
+    setPanel(null);
+    dialog.showModal();
+    game.current?.setSuspended(true);
+    const video = dialog.querySelector("video")!;
+    // Native controls remain available if the browser blocks play.
+    void video.play().catch(() => video.focus());
+  };
+  const openStudio = (flight: SavedReplay | null = null) => {
     const instance = game.current;
     if (!instance) return;
     if (mode === "playing") instance.pause();
     instance.setSuspended(true);
-    setStudioReplay(mode === "menu" ? null : instance.captureSavedReplay());
+    setStudioReplay(mode === "menu" ? flight : instance.captureSavedReplay());
     setPanel(null);
     setStudioOpen(true);
   };
@@ -643,287 +650,28 @@ export default function App() {
           )}
         </div>
       )}
-      {mode === "menu" && !show && (
-        <>
-          <div className="menu-wash" />
-          <header className="header">
-            <a
-              className="brand"
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                back();
-              }}
-              aria-label="Pocket Flight home"
-            >
-              <img
-                className="brand-logo"
-                src={night ? "/branding/logo-white.svg" : "/branding/logo.svg"}
-                alt="Pocket Flight"
-                width={178}
-                height={61}
-              />
-            </a>
-            <nav>
-              <button
-                className={!panel ? "active" : ""}
-                onClick={() => setPanel(null)}
-              >
-                The island
-              </button>
-              <button onClick={openStudio} disabled={!ready}>
-                Replay studio <Film size={14} />
-              </button>
-              <button onClick={() => setPanel("log")}>
-                Flight log{" "}
-                <span className="nav-count">
-                  {completed.length.toString().padStart(2, "0")}
-                </span>
-              </button>
-              <button onClick={() => setPanel("controls")}>
-                How to fly <ArrowUpRight size={13} />
-              </button>
-            </nav>
-            <div className="header-actions">
-              <button
-                className="icon-button replay-studio-entry"
-                aria-label="Replay studio"
-                title="Replay studio"
-                disabled={!ready}
-                onClick={openStudio}
-              >
-                <Film size={19} />
-              </button>
-              <button
-                className="weather-pill"
-                onClick={toggleNight}
-                aria-label={night ? "Switch to daylight" : "Switch to night"}
-              >
-                {night ? <Moon size={15} /> : <Sun size={16} />}
-                <span>
-                  {night ? "Moonlit skies" : "Perfect flying weather"}
-                </span>
-              </button>
-              <button
-                className="icon-button"
-                aria-label={sound ? "Mute audio" : "Enable audio"}
-                onClick={toggleSound}
-              >
-                {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
-              </button>
-              <button
-                className="icon-button"
-                aria-label="Settings"
-                onClick={() => setPanel("settings")}
-              >
-                <Settings2 size={19} />
-              </button>
-            </div>
-          </header>
-          <section className="hero">
-            <div className="eyebrow">
-              <span className="live-dot" />A LITTLE ESCAPE AWAITS
-            </div>
-            <h1>
-              Take the
-              <br />
-              <em>scenic route.</em>
-            </h1>
-            <p>
-              {isFighter(choice) ? `Your ${aircraftName}` : "A small plane"}. A sun-drenched island.
-              <br />
-              And absolutely nowhere you have to be.
-            </p>
-            <div className="launch-brief" aria-live="polite">
-              <span>
-                <SelectedIcon size={16} /> {selected.name}
-              </span>
-              <span>
-                {aircraftName} ·{" "}
-                {selected === carrierLandingMission ? "Carrier approach" : selected.carrier ? "Deck launch" : selected.airStart ? "Start in the air" : "Runway departure"} ·{" "}
-                {selected.duration}
-              </span>
-            </div>
-            <div className="hero-buttons">
-              <button
-                className="primary"
-                disabled={launchDisabled}
-                onClick={() => fly()}
-              >
-                {switchingAircraft ? "Loading aircraft…" : "Start flight"}{" "}
-                <ArrowUpRight size={21} />
-              </button>
-              <button
-                className="text-button"
-                disabled={launchDisabled}
-                onClick={() => fly(freeFlight)}
-              >
-                Free flight <ArrowRight size={17} />
-              </button>
-              <button
-                className="text-button range-launch"
-                aria-label="Weapons sandbox"
-                disabled={launchDisabled || !supportsCombat(choice)}
-                onClick={() => fly(carrierMission)}
-              >
-                Weapons sandbox
-                <small>USS Nimitz</small>
-              </button>
-            </div>
-            <button className="intercept-link" disabled={launchDisabled} onClick={() => {
-              setFighter(isFighter(choice) ? choice : "tern");
-              openPanel("stormwatch");
-            }}>
-              <Crosshair size={16} /> Air combat <ArrowUpRight size={14} />
-            </button>
-            <button
-              className="quick-help"
-              onClick={() => openPanel("controls")}
-            >
-              <CircleHelp size={16} /> First time here? See the controls
-            </button>
-          </section>
-          <section className="departure-board">
-            <button
-              className="flight-plan"
-              onClick={() => setPanel("missions")}
-              aria-label={`Choose a mission. Selected: ${selected.name}`}
-            >
-              <div className="board-icon">
-                <SelectedIcon size={25} strokeWidth={1.45} />
-              </div>
-              <div className="plan-copy">
-                <span className="tiny-label">YOUR NEXT ADVENTURE</span>
-                <h3>
-                  <span className="plan-name">{selected.name}</span>{" "}
-                  <ChevronDown size={15} />
-                </h3>
-                <p>
-                  {selected.duration}
-                  <span>·</span>
-                  {selected.difficulty}
-                </p>
-              </div>
-              <span className="circle-button" aria-hidden="true">
-                <ArrowUpRight size={19} />
-              </span>
-            </button>
-            <div className="aircraft-selection">
-              <div className="aircraft-caption">
-                <span className="tiny-label">
-                  {switchingAircraft
-                    ? "LOADING AIRCRAFT…"
-                    : "CHOOSE YOUR AIRCRAFT"}
-                </span>
-                <h3>
-                  <AircraftPicker
-                    value={choice}
-                    disabled={switchingAircraft || !ready}
-                    onChange={(aircraft) => void changeAircraft(aircraft)}
-                  />
-                </h3>
-                <p>
-                  <a
-                    href={aircraftViewerUrl(choice, livery)}
-                    style={{ color: "inherit", textUnderlineOffset: 3 }}
-                  >
-                    Explore the aircraft ↗
-                  </a>{" · "}
-                  <button className="pilot-link" onClick={() => setPanel("pilot")}>Dress the pilot</button>
-                </p>
-              </div>
-              {aircraftId === "finch" ? (
-                <div className="paint-options">
-                  <div className="swatches">
-                    {liveries.map((p, i) => (
-                      <button
-                        key={p.name}
-                        className={`swatch ${livery === i ? "selected" : ""}`}
-                        style={{ "--paint": p.color } as React.CSSProperties}
-                        title={p.name}
-                        aria-label={`${p.name} paint`}
-                        aria-pressed={livery === i}
-                        onClick={() => changePaint(i)}
-                      >
-                        {livery === i && <Check size={12} />}
-                      </button>
-                    ))}
-                  </div>
-                  <span>{liveries[livery].name} {attackFinch ? "scheme" : "livery"}</span>
-                </div>
-              ) : (
-                <div className="jet-flight-note">
-                  <b>
-                    {switchingAircraft
-                      ? "Loading aircraft…"
-                      : aircraftId === "tern" ? "Single-engine fighter" : aircraftId === "heron" ? "Utility turboprop" : "Twin-engine jet"}
-                  </b>
-                  <span>
-                    {aircraftId === "tern"
-                      ? "Afterburner · Sable rockets · Rime missiles"
-                      : aircraftId === "tomcat"
-                      ? "Automatic wing sweep · Tandem cockpit · Twin afterburners"
-                      : aircraftId === "f15c"
-                      ? "Twin afterburners · CAD flight controls · Retractable gear"
-                      : aircraftId === "heron"
-                      ? "Single turbine · Four-blade propeller · Cargo pod"
-                      : aircraftId === "stormbird"
-                      ? "Stormbird jet · Animated gear · Afterburners"
-                      : aircraftId === "aurelia"
-                        ? "Civilian jet · Animated systems"
-                        : "Full throttle · Afterburners"}
-                  </span>
-                  {aircraftId === "tern" && (
-                    <div className="debut-links">
-                      <button disabled={launchDisabled} onClick={flyDebut}>
-                        <Plane size={13} /> Fly the debut
-                      </button>
-                      <button
-                        aria-haspopup="dialog"
-                        disabled={launchDisabled}
-                        onClick={() => {
-                          const dialog = debut.current!;
-                          dialog.showModal();
-                          game.current?.setSuspended(true);
-                          const video = dialog.querySelector("video")!;
-                          // Native controls remain available if the browser blocks play.
-                          void video.play().catch(() => video.focus());
-                        }}
-                      >
-                        <Play size={12} fill="currentColor" /> Watch debut · 1:40
-                      </button>
-                      <a href="/assets/tern-27-credits.txt" target="_blank" rel="noreferrer">Pilot credits ↗</a>
-                    </div>
-                  )}
-                  <span>{aircraftId === "heron" ? automaticConfiguration ? "Fixed gear · Automatic flaps" : "Fixed gear · F cycles flaps" : automaticConfiguration ? "Automatic gear and flaps" : "Manual gear and flaps · G / F"}</span>
-                </div>
-              )}
-            </div>
-            <div className="board-end">
-              <Wind size={22} strokeWidth={1.4} />
-              <div>
-                <span className="tiny-label">THE FORECAST</span>
-                <h3>A gentle ocean breeze</h3>
-                <p>Light winds · {night ? "Starlit" : "Clear"} skies</p>
-              </div>
-            </div>
-          </section>
-          <footer className="menu-footer">
-            <button
-              className="footer-location"
-              onClick={() => setPanel("missions")}
-              aria-label="Palm Bay Airfield. Explore missions"
-            >
-              <MapPin size={12} aria-hidden="true" />
-              <span>PALM BAY AIRFIELD</span>
-            </button>
-            <span className="footer-mark">✳</span>
-            <span>
-              POCKET FLIGHT{" "}
-              <span className="version">VOL. 01 — THE ISLANDS</span>
-            </span>
-          </footer>
-        </>
+      {mode === "menu" && !show && ready && (
+        <MainMenu
+          choice={choice}
+          mission={selected}
+          switching={switchingAircraft}
+          launchDisabled={launchDisabled}
+          night={night}
+          sound={sound}
+          library={() => game.current!.replayLibrary}
+          saveFlight={async () => { await game.current?.archiveReplay(); }}
+          onAircraft={(aircraft) => void changeAircraft(aircraft)}
+          onFly={() => fly()}
+          onStormwatch={() => {
+            setFighter(isFighter(choice) ? choice : "tern");
+            openPanel("stormwatch");
+          }}
+          onSandbox={() => fly(carrierMission)}
+          onStudio={openStudio}
+          onPanel={openPanel}
+          onNight={toggleNight}
+          onSound={toggleSound}
+        />
       )}
       {!show && mode !== "menu" && snapshot && (
         <>
@@ -1013,7 +761,7 @@ export default function App() {
                 <RotateCcw size={17} />
                 Restart flight
               </button>
-              <button disabled={!game.current?.canReplay} onClick={openStudio}>
+              <button disabled={!game.current?.canReplay} onClick={() => openStudio()}>
                 <Film size={17} />
                 Edit replay
               </button>
@@ -1089,7 +837,7 @@ export default function App() {
               <button
                 className="text-button"
                 disabled={!game.current?.canReplay}
-                onClick={openStudio}
+                onClick={() => openStudio()}
               >
                 <Film size={16} />
                 Edit replay
@@ -1127,6 +875,17 @@ export default function App() {
               <Suspense fallback={<p className="pilot-opening">Opening the locker room…</p>}>
                 <PilotPanel />
               </Suspense>
+            )}
+            {panel === "customize" && (
+              <CustomizePanel
+                name={aircraftName}
+                viewer={aircraftViewerUrl(choice, livery)}
+                liveries={aircraftId === "finch" ? liveries : []}
+                livery={livery}
+                onPaint={changePaint}
+                onPilot={() => setPanel("pilot")}
+                onFilm={aircraftId === "tern" ? watchDebut : undefined}
+              />
             )}
             {panel === "stormwatch" && (
               <>

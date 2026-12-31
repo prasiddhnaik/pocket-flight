@@ -13,7 +13,7 @@ const SPEED = 38;
 const FOV = 30;
 /** Camera direction from the plane: ahead of the wing, slightly above. Taken from the film's "Sea spray" shot. */
 const VIEW = new T.Vector3(-0.82, 0.13, 0.56).normalize();
-const MAX_PIXELS = 1_600_000;
+const MAX_PIXELS = 1_300_000;
 const { degToRad: rad } = T.MathUtils;
 
 /** Where a cliff at `z` sits relative to a plane that has flown `travel` metres. */
@@ -90,6 +90,10 @@ export async function loadMenuScene() {
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.bias = -0.00011;
   sun.shadow.normalBias = 0.009;
+  // Drawing the largest planes a second time for their shadow is most of a frame's cost. The sun
+  // sways with the plane instead, so one shadow stays true; it is redrawn once a second for parts
+  // that load late.
+  sun.shadow.autoUpdate = false;
   rim.position.set(6, 4, 4);
   scene.add(sun, sun.target, rim, new T.HemisphereLight(0xcddff2, 0x7994af, 0.31));
   scene.fog = new T.FogExp2(0xd2e4f0, 0.0026);
@@ -97,6 +101,8 @@ export async function loadMenuScene() {
   let draw: ReturnType<typeof grade> | undefined, width = 0, height = 0;
   let shown: AircraftModel | undefined, resize = true, frame = { length: 1, span: 1, center: new T.Vector3() };
   const direction = new T.Vector3(), attitude = new T.Euler(0, 0, 0, "YXZ");
+  const level = new T.Quaternion().setFromEuler(attitude.set(rad(1.2), Math.PI, 0)).invert(), sway = new T.Quaternion();
+  let shadowDrawn = "";
 
   function pose(aircraft: AircraftModel, time: number) {
     const model = aircraft.group;
@@ -170,7 +176,17 @@ export async function loadMenuScene() {
 
       for (const uniform of duskUniforms) uniform.value = +evening;
       (scene.fog as T.FogExp2).color.set(evening ? 0xb99a86 : 0xd2e4f0);
+      const refit = resize || shown !== aircraft;
       pose(aircraft, time);
+      sway.copy(aircraft.group.quaternion).multiply(level);
+      sun.position.applyQuaternion(sway);
+      sun.shadow.camera.up.set(0, 1, 0).applyQuaternion(sway);
+      sun.updateMatrixWorld();
+      sun.target.updateMatrixWorld();
+      sun.shadow.updateMatrices(sun);
+      const shadow = `${evening} ${Math.floor(time)}`;
+      if (refit || shadow !== shadowDrawn) sun.shadow.needsUpdate = true;
+      shadowDrawn = shadow;
       const travel = time * SPEED,
         above = 9 + Math.sin(time * 0.31);
       for (const { cliff, z } of rows) cliff.position.z = wrapAhead(z, travel, MENU_LOOP);

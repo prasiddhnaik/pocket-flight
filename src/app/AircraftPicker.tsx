@@ -25,10 +25,12 @@ const fleet: { id: AircraftChoice; name: string; model: string }[] = [
 ];
 
 export function AircraftPicker({
+  label,
   value,
   disabled,
   onChange,
 }: {
+  label: string;
   value: AircraftChoice;
   disabled: boolean;
   onChange: (value: AircraftChoice) => void;
@@ -168,7 +170,7 @@ export function AircraftPicker({
         className="aircraft-picker-trigger"
         type="button"
         role="combobox"
-        aria-label="Choose aircraft"
+        aria-label={`${label}. Selected: ${fleet[selected].name}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -178,12 +180,7 @@ export function AircraftPicker({
         onKeyDown={onKeyDown}
         onBlur={() => setOpen(false)}
       >
-        <span>
-          {fleet[selected].name}{" "}
-          <span className="aircraft-picker-model">
-            · {fleet[selected].model}
-          </span>
-        </span>
+        <span>{label}</span>
         <ChevronDown size={15} aria-hidden="true" />
       </button>
       {open &&

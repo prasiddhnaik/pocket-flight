@@ -31,10 +31,6 @@
 .aircraft-picker-trigger[aria-expanded="true"] > svg {
   transform: rotate(180deg);
 }
-.aircraft-picker-model {
-  font-weight: 400;
-  color: var(--muted);
-}
 .aircraft-menu {
   position: fixed;
   z-index: 150;

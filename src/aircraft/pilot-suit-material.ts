@@ -141,7 +141,7 @@ export const necklineNormals = /* glsl */ `
 if (pilotCut > 0 && position.y > 1.41 && position.y < 1.60 && abs(position.x) < 0.10) {
   bool throat = int(_part) == ${rig.parts.indexOf("torso")} ||
     (int(_part) == ${rig.parts.indexOf("tailoring")} && int(_kit.y) == ${trim.skin});
-  if (throat && (pilotStyle == ${suits.redline} || pilotStyle == ${suits.offDuty})) {
+  if (throat && (pilotStyle == ${suits.redline} || pilotStyle == ${suits.offDuty} || pilotStyle == ${suits.nightflare})) {
     float y = position.y;
     float blend = smoothstep(1.415,1.46,y)*(1.0-smoothstep(1.552,1.585,y));
     blend *= 1.0-smoothstep(0.053,0.086,abs(position.x));
@@ -159,9 +159,11 @@ export const suitMaterial = /* glsl */ `
 ${portraitShader}
 ${hoodShader}
 uniform int pilotStyle;
+uniform bool pilotRigged;
 varying float vPilotTrim;
 const int widow = ${suits.widow}, redline = ${suits.redline}, rose = ${suits.rose};
 const int showTeam = ${suits.afterburner}, tank = ${suits.offDuty}, pressure = ${suits.altitude};
+const int nightflare = ${suits.nightflare};
 const vec3 brass = vec3(0.83, 0.45, 0.12);
 const vec3 graphite = vec3(0.013, 0.013, 0.017);
 const vec3 steel = vec3(0.56, 0.56, 0.53);
@@ -260,6 +262,10 @@ vec3 pilotHardware(int id, vec3 p, inout float rough, inout float metal, inout v
   if (id == ${trim.light}) { glow = vec3(0.08, 1.05, 1.45); return pilotCamo[2]; }
   if (id == ${trim.ivory}) { rough = 0.29; metal = 0.18; return ceramic; }
   if (id == ${trim.skin}) { rough = 0.66; return pilotSkin; }
+  if (id == ${trim.nylon} || id == ${trim.facing}) {
+    rough = id == ${trim.nylon} ? 0.54 : 0.65;
+    return graphite * (id == ${trim.nylon} ? 1.25 : 0.82);
+  }
   if (id == ${trim.rubber}) return graphite;
   if (id == ${trim.ribbing}) return graphite * ribs(p.y, 0.006);
   if (id == ${trim.scarf}) { rough = 0.49; return vec3(0.51, 0.024, 0.013); }
@@ -432,6 +438,38 @@ vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout v
   vec3 ink = pilotCamo[1], accent = pilotCamo[2];
   rough = 0.64;
   if (pilotStyle == redline) return redlinePanels(p,dye,upper,arm,sleeve,rough,metal);
+  if (pilotStyle == nightflare) {
+    // The top is a separate layer sewn to the figure. Keep the armholes and back clear.
+    if (upper) {
+      if (pilotRigged) {
+        vec3 shell = graphite * 1.25;
+        return front ? redlineZip(shell,x,y,metal,rough) : shell;
+      }
+      // The waist of the trousers shares the tunic's tucked hem below the belt.
+      if (y < 1.096 - 0.018*smoothstep(0.0,0.085,-p.z)) { rough = 0.55; return accent; }
+      rough = 0.58;
+      if (p.z < -0.04 && x < 0.105) {
+        // Subtle occlusion along the breastbone and navel in the exposed
+        // area of the old tunic. Use rest coordinates for the atlas bake.
+        float centre = softSpot(vec2(x/0.012,(y-1.31)/0.041));
+        vec2 navel = vec2(x/0.004,(y-1.143)/0.0031);
+        float hollow = softSpot(navel) + 0.22*softSpot(navel*0.5);
+        float lip = softSpot(navel+vec2(0.0,1.45));
+        return pilotSkin * (1.0 - 0.17*centre - 0.49*hollow + 0.13*lip);
+      }
+      return pilotSkin;
+    }
+    // A sweeping wine insert narrows above the knee. The fine braid follows
+    // its leading edge up to the belt instead of cutting across the thigh.
+    float hip = smoothstep(0.75,1.13,y);
+    float panelEdge = seam - 0.007 + 0.056*hip;
+    float panel = smoothstep(-0.002,0.002,panelEdge);
+    float braid = thread(panelEdge - 0.006,0.0018)*smoothstep(0.32,0.64,y);
+    rough = mix(0.55,0.44,panel) - 0.11*braid;
+    metal = 0.58*braid;
+    dye = mix(accent,pilotCamo[3],panel)*topstitch(panelEdge,y);
+    return mix(dye,brass,braid);
+  }
   if (pilotStyle == tank && upper) {
     // Ease the front scoop into the higher back across the shoulder.
     float neck = y - mix(1.405,1.443,smoothstep(-0.017,0.052,p.z)) - 15.0*x*x;

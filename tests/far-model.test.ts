@@ -3,6 +3,7 @@ import * as T from "three";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
 import { FarParts, farAirframes, farGeometry, looksFar, nearOf, unpackFarModel } from "../src/aircraft/far-model";
 import { partOf } from "../src/aircraft/pilot-outfit";
+import { suits, trim } from "../src/aircraft/pilot-suits";
 
 const asset = (path: string) => new URL(`../public/assets/${path}`, import.meta.url);
 const far = async (path: string) => unpackFarModel(await Bun.file(asset(path)).arrayBuffer());
@@ -66,9 +67,18 @@ test("every simplified pilot triangle stays inside one outfit part", async () =>
   const body = scene.getObjectByName("Pilot_body") as T.Mesh, index = model.meshes.get("Pilot_body")!.index;
   for (const name of ["_part", "_kit"]) {
     const attribute = body.geometry.getAttribute(name);
-    for (let i = 0; i < index.length; i += 3)
-      if (attribute.getX(index[i]) !== attribute.getX(index[i + 1]) || attribute.getX(index[i]) !== attribute.getX(index[i + 2])) throw new Error(`Triangle ${i / 3} spans two ${name} values`);
+    for (let i = 0; i < index.length; i += 3) {
+      for (let k = 0; k < attribute.itemSize; k++) {
+        const value = attribute.getComponent(index[i], k);
+        if (value !== attribute.getComponent(index[i + 1], k) || value !== attribute.getComponent(index[i + 2], k))
+          throw new Error(`Triangle ${i / 3} spans two ${name} values`);
+      }
+    }
   }
+  const kit = body.geometry.getAttribute("_kit");
+  const finishes = new Set([...index].filter(i => kit.getX(i) === suits.nightflare).map(i => kit.getY(i)));
+  expect(finishes.has(trim.nylon)).toBe(true);
+  expect(finishes.has(trim.fabric)).toBe(true);
 });
 
 test("detail returns when the camera comes close, and a distant view does not flicker at the edge", () => {

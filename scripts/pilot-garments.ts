@@ -602,7 +602,7 @@ export function addGarments(doc: Document, body: Primitive, joints: string[], tu
 
   // Each belt is cut to the waist it sits on. Redline's is slimmer and dips further at the front.
   for (const [mask, finish, metal, dip, height] of [
-    [redline, webbing, brass, 17, 38],
+    [redline | suits.nightflare, webbing, brass, 17, 38],
     [valkyrie | rose, webbing, brass, 7, 42],
     [widow | altitude, webbing, steel, 7, 42],
     [afterburner, ivory, brass, 10, 40],
@@ -618,7 +618,7 @@ export function addGarments(doc: Document, body: Primitive, joints: string[], tu
   sew(valkyrie | widow | afterburner | underCollar, fabric, "chest", stand.band, "cloth");
   sew(valkyrie | widow | underCollar, rubber, "chest", stand.piping, "cloth");
   sew(afterburner | underCollar, brass, "chest", stand.piping, "cloth");
-  sew(redline | offDuty | underCollar, trim.skin, "chest", neckline());
+  sew(redline | offDuty | suits.nightflare | underCollar, trim.skin, "chest", neckline());
   redlineCollar();
   // A brass slider, raised bridge and open pull. Solve its contact plane at
   // both size stops so all three pieces move together as the jacket changes.

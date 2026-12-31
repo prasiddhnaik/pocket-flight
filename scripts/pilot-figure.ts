@@ -6,6 +6,7 @@ import type { Primitive } from "@gltf-transform/core";
 import { Ray, Vector3 } from "three";
 import { smoothstep } from "three/src/math/MathUtils.js";
 import rig from "../src/aircraft/pilot-rig.json";
+import { suits } from "../src/aircraft/pilot-suits";
 import { defaultWoman } from "../src/aircraft/pilot-outfit";
 
 type V = [number, number, number];
@@ -341,6 +342,16 @@ const STILL = new Set(["helmet", "trim", "mask", "head", "goggles", "lens", "vis
 /** Hard things clipped to the vest and the leg move whole. */
 const RIGID: Record<string, string> = { radio: "radio", flares: "flares", flareCaps: "flares", pistol: "pistol", knifeGrip: "knifeGrip", paper: "paper" };
 
+// Lower the trouser waist and belt as one, keeping the top edge concealed
+// inside the leather. The dip is deepest at the buckle, level across the back.
+const nightflareWaist: Move = ([x, y, z]) => {
+  const fitted = smoothstep(y, 0.9, 1.08) * (1 - smoothstep(y, 1.12, 1.225));
+  const front = smoothstep(-z, -0.075, 0.08);
+  const dip = 0.012 + 0.019 * front * bell(x, 0.088);
+  const taper = 1 - 0.044 * fitted;
+  return [x * taper, y - dip * fitted, AXIS + (z - AXIS) * taper];
+};
+
 /** Bend one finished mesh. `bared(p, arm, target)` says how far a bare arm has already replaced the sleeve at a point of the original. */
 export function shapeFigures(mesh: Primitive, joints: string[], bared: (p: V, arm: number, target: "bareArms" | "rolledSleeves") => number) {
   const read = (name: string) => mesh.getAttribute(name)!, position = read("POSITION"), normal = read("NORMAL"), part = read("_PART"), kit = mesh.getAttribute("_KIT");
@@ -404,6 +415,12 @@ export function shapeFigures(mesh: Primitive, joints: string[], bared: (p: V, ar
     add(target("woman").n, i, a.n.clone().sub(vector(normal, i).sub(n)));
     add(target("valkyrie").at, i, b.by.clone().sub(a.by));
     add(target("valkyrie").n, i, b.n.clone().sub(a.n));
+    if (kit && s.y > 0.88 && s.y < 1.24 && Math.abs(s.x) < 0.24 &&
+        (parts[i] === "legs" || kit.getElement(i, [])[0] === (suits.redline | suits.nightflare))) {
+      const waist = step(i, ends[i][1], sn.clone().add(b.n), nightflareWaist);
+      add(target("nightflareWaist").at, i, waist.by);
+      add(target("nightflareWaist").n, i, waist.n);
+    }
     // These bring the webbing in from a different place, so bend it where it ends up.
     for (const name of ["harnessWithoutVest", "fittedWebbing"]) {
       const extra = vector(target(name).at, i);

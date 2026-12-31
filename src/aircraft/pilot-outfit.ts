@@ -324,9 +324,11 @@ export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = c
   const covered = (hidden & (1 << partIndex.get("vest")!) ? 0 : underVest)
     | (hidden & (1 << partIndex.get("collar")!) ? 0 : underCollar)
     | (hidden & (1 << partIndex.get("harness")!) ? 0 : underHarness);
-  // The rigid vest is fitted to the standard torso. Use that surface beneath
-  // it so Redline's raised jacket edges cannot come through the vest panels.
-  const torsoMask = style === suits.nightflare || (style === suits.redline && !(covered & underVest)) ? style : 0;
+  // Both jackets use the standard fitted torso under the vest. The harness
+  // also needs a close fit across the back of Nightflare's loose bomber.
+  const closedBomber = style === suits.nightflare && !!(covered & (underVest | underHarness));
+  const openJacket = (style === suits.redline && !(covered & underVest)) || (style === suits.nightflare && !closedBomber);
+  const torsoMask = openJacket ? style : 0;
   for (let i = 0; i < index.count; i += 3) {
     const a = index.getX(i), part = Math.round(parts.getX(a));
     if (hidden & (1 << part)) continue;
@@ -335,6 +337,7 @@ export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = c
       if (mask !== torsoMask) continue;
     } else if (mask && mask !== headgear) {
       if (!(mask & style) || mask & covered) continue;
+      if (closedBomber && (mask === suits.nightflare || mask & underCollar)) continue;
     } else if (part === tailoring && !mask && !fitted) {
       continue; // Zero-mask fittings stay on her helmet in every outfit.
     } else if (kit && part === legs && style & fittedLegs) {
@@ -374,7 +377,7 @@ export function shape(mesh: T.Mesh, { figure, build, tailored, gear, suit, inSea
   const lowered = mesh.morphTargetDictionary?.woman;
   if (mesh.name === "Pilot_visor" && lowered !== undefined) mesh.morphTargetInfluences[lowered] = gear?.mask ? 0 : 1;
   apply("bareArms", suit === "offDuty");
-  apply("nightflareWaist", suit === "nightflare");
+  apply("nightflareWaist", suit === "nightflare" && !gear?.vest && !gear?.harness);
   apply("rolledSleeves", suit === "rose");
   apply("harnessWithoutVest", !!gear?.harness && !gear.vest);
   apply("fittedWebbing", !!suit && !!(suits[suit] & fittedLegs));
@@ -391,6 +394,7 @@ const uniforms = {
   pilotScale: { value: 1 },
   pilotCut: { value: 0 },
   pilotStyle: { value: 0 },
+  pilotRigged: { value: false },
   /** rgb, and in w: 1 where the part wears the suit's pattern, below 0 how strongly it glows. */
   pilotTint: { value: rig.parts.map(() => new T.Vector4()) },
 };
@@ -576,6 +580,7 @@ function paint(outfit = currentOutfit()) {
   uniforms.pilotPattern.value = patterns.findIndex((p) => p.id === outfit.pattern);
   uniforms.pilotScale.value = outfit.scale;
   uniforms.pilotStyle.value = outfit.suit ? suits[outfit.suit] : 0;
+  uniforms.pilotRigged.value = outfit.gear.vest || outfit.gear.harness;
   uniforms.pilotCut.value = outfit.figure === "man" ? 0 : outfit.tailored ? 2 : 1;
   const tint = (part: string): Tint =>
     CAMO_PARTS.includes(part) ? "camo" : (FIXED[part] ?? (part === "trim" ? outfit.helmet.trim : part === "hose" ? "#202225" : (outfit.tints as Record<string, Tint | undefined>)[part]) ?? "#808080");
@@ -869,7 +874,7 @@ function dressCloth(material: T.MeshStandardMaterial) {
         diffuseColor.rgb = mix(pilotDye * pilotWeave, diffuseColor.rgb, pilotMetal);
         if (pilotFaceVisible || thighRig || pilotId == ${rig.parts.indexOf("tailoring")}) diffuseColor.rgb = pilotDye;
         bool bareSkin = pilotId == ${rig.parts.indexOf("torso")} && (
-          pilotStyle == nightflare ||
+          (pilotStyle == nightflare && !pilotRigged) ||
           ((pilotStyle == tank || pilotStyle == rose) && suitRough == 0.51) ||
           (pilotStyle == redline && abs(vPilotRest.x) < 0.135 && vPilotRest.y > 1.18 && vPilotRest.z < 0.067)
         );

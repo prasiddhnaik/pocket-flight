@@ -301,6 +301,23 @@ test("Nightflare keeps the bomber and halter independent of lift while the sleev
   }
 });
 
+test("Nightflare zips up under a vest or harness and reopens when both come off", async () => {
+  const outfit = flightSuits.find(({ outfit }) => outfit.suit === "nightflare")!.outfit;
+  const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const kit = mesh.geometry.getAttribute("_kit"), part = mesh.geometry.getAttribute("_part");
+  for (const [vest, harness] of [[true, false], [false, true], [true, true], [false, false]]) {
+    const next = { ...outfit, gear: { ...outfit.gear, vest, harness } };
+    const worn = wornOf(mesh.geometry, hiddenParts(next), next.suit, next.figure);
+    const drawn = [...new Set(worn.index!.array)], open = !vest && !harness;
+    const tunic = drawn.filter(i => part.getX(i) === rig.parts.indexOf("torso"));
+    expect(new Set(tunic.map(i => kit.getX(i)))).toEqual(new Set([open ? suits.nightflare : 0]));
+    expect(drawn.some(i => kit.getX(i) === suits.nightflare && kit.getY(i) === trim.nylon)).toBe(open);
+    expect(drawn.some(i => kit.getY(i) === trim.skin)).toBe(open);
+    shape(mesh, seated(next));
+    expect(mesh.morphTargetInfluences![mesh.morphTargetDictionary!.nightflareWaist]).toBe(Number(open));
+  }
+});
+
 test("the flight suits keep their cut, gear and callsign in the locker and cockpit", async () => {
   const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
   const whole = mesh.geometry, kit = whole.getAttribute("_kit"), part = whole.getAttribute("_part");

@@ -159,6 +159,7 @@ export const suitMaterial = /* glsl */ `
 ${portraitShader}
 ${hoodShader}
 uniform int pilotStyle;
+uniform bool pilotRigged;
 varying float vPilotTrim;
 const int widow = ${suits.widow}, redline = ${suits.redline}, rose = ${suits.rose};
 const int showTeam = ${suits.afterburner}, tank = ${suits.offDuty}, pressure = ${suits.altitude};
@@ -440,6 +441,10 @@ vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout v
   if (pilotStyle == nightflare) {
     // The top is a separate layer sewn to the figure. Keep the armholes and back clear.
     if (upper) {
+      if (pilotRigged) {
+        vec3 shell = graphite * 1.25;
+        return front ? redlineZip(shell,x,y,metal,rough) : shell;
+      }
       // The waist of the trousers shares the tunic's tucked hem below the belt.
       if (y < 1.096 - 0.018*smoothstep(0.0,0.085,-p.z)) { rough = 0.55; return accent; }
       rough = 0.58;

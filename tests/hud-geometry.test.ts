@@ -1,3 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CompassRose } from "../src/hud/CompassRose";
+import { Dial } from "../src/hud/Dial";
 import { describe, expect, test } from "bun:test";
 import {
   activeBand, airspeedScale, arcPath, clamp01, polar, ticks, unwrapHeading, valueAngle,
@@ -69,4 +73,18 @@ describe("hud geometry", () => {
     expect(clamp01(Number.NaN)).toBe(0);
     expect(clamp01(1.4)).toBe(1);
   });
+});
+
+test("compass markings stay fixed while dial markings follow their own scale", () => {
+  const compass = (heading: number) => renderToStaticMarkup(createElement(CompassRose, { heading }));
+  const dial = (max: number) => renderToStaticMarkup(createElement(Dial, {
+    label: "Speed", value: 12, min: 0, max, majorStep: 50, minorStep: 10,
+    tickLabel: (v) => String(v / 10), readout: "12", size: "large", redline: max - 10,
+  }));
+  expect(compass(0).match(/<line /g)).toHaveLength(72);
+  expect(compass(90).match(/<text /g)).toHaveLength(12);
+  expect(compass(90)).toContain("Heading 090 degrees E");
+  expect(dial(100).match(/<line /g)).toHaveLength(12);
+  expect(dial(200).match(/<line /g)).toHaveLength(22);
+  expect(dial(200)).toContain(">20</text>");
 });

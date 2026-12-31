@@ -8,6 +8,7 @@ import { getBounds } from "@gltf-transform/functions";
 import {
   clearScenery,
   makeSceneryGrove,
+  cullSceneryInstances,
   TREE_LOD,
 } from "../src/world/environment-assets";
 
@@ -96,6 +97,35 @@ test("spatial batches preserve every tree transform once, including negative cel
     expect(positions.sort((a, b) => a - b)).toEqual(xs);
   }
   clearScenery(group);
+});
+
+test("static batches cull distant airfields separately for the view and sun without new uploads", () => {
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.MeshBasicMaterial(), 3);
+  [-260, -235, 2980].forEach((x, i) => mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(x, 5, -20)));
+  cullSceneryInstances(mesh);
+  const view = new T.OrthographicCamera(-100, 100, 100, -100, 1, 500);
+  view.position.x = -250;
+  view.updateMatrixWorld();
+  const shadow = view.clone();
+  shadow.position.x = 2980;
+  shadow.updateMatrixWorld();
+  const args = [{} as T.WebGLRenderer, new T.Scene(), view] as const;
+  const parts = [mesh.geometry, mesh.material, new T.Group()] as const;
+  mesh.onBeforeShadow(...args, shadow, ...parts);
+  expect(mesh.count).toBe(3);
+  mesh.onAfterShadow(...args, shadow, ...parts);
+  mesh.onBeforeRender(...args, ...parts);
+  expect(mesh.count).toBe(2);
+  mesh.onAfterRender(...args, ...parts);
+  expect(mesh.count).toBe(3);
+  mesh.position.x = 1000;
+  mesh.updateMatrixWorld();
+  mesh.onBeforeShadow(...args, shadow, ...parts);
+  expect(mesh.count).toBe(0);
+  mesh.onAfterShadow(...args, shadow, ...parts);
+  expect(mesh.count).toBe(3);
+  expect(mesh.instanceMatrix.version).toBe(0);
+  clearScenery(mesh);
 });
 
 test("rock groves retain two levels and their existing transition distance", () => {

@@ -22,6 +22,9 @@ import { evaluateWarnings, freshLatch, type WarningId } from "./warnings";
 import "./hud.css";
 import { StormwatchHud } from "./StormwatchHud";
 
+const rpmTick = (v: number) => String(v / 100);
+const climbTick = (v: number) => String(Math.abs(v / 1000));
+
 function targetPosition({ x, y, visible }: NonNullable<Snapshot["target"]>) {
   const left = `${(1 + x) * 50}%`, top = `${(1 - y) * 50}%`;
   // Preserve the exact aim point. Only edge arrows can move in to clear the instruments.
@@ -276,7 +279,7 @@ export function FlightHud({
           {engine.kind === "propeller" ? (
             <Dial
               className="hud-engine" label="RPM" size="small" min={0} max={3000} value={sweeping ? 3000 : engine.rpm}
-              majorStep={500} minorStep={100} tickLabel={(v) => String(v / 100)}
+              majorStep={500} minorStep={100} tickLabel={rpmTick}
               bands={[{ from: 2000, to: 2500, tone: "green" }]} redline={2500}
               readout={Math.round(engine.rpm).toLocaleString("en-US")}
             />
@@ -368,7 +371,7 @@ export function FlightHud({
           <Dial
             label="V.SPEED" size="small" min={-2000} max={2000} start={15} sweep={330}
             value={sweeping ? 2000 : climbFpm} majorStep={1000} minorStep={250}
-            tickLabel={(v) => String(Math.abs(v / 1000))} readout={climbReadout(s.verticalSpeed)}
+            tickLabel={climbTick} readout={climbReadout(s.verticalSpeed)}
           />
         </div>
       </section>

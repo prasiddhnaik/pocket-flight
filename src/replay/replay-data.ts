@@ -153,6 +153,16 @@ export function decodeFrames(json: string, origin: number): SavedFrame[] {
   for (const f of frames) f.t -= origin;
   return frames;
 }
+/** Absolute timestamps survive repeated trims without accumulating rounding error. */
+export class ArchiveFrames {
+  private encoded: string[] = [];
+  append({ keep, frames, origin }: { keep: number; frames: string[]; origin: number }) {
+    // Keep the surviving suffix, excluding the replaceable last frame.
+    this.encoded = this.encoded.slice(-keep - 1, -1).concat(frames);
+    return decodeFrames(`[${this.encoded.join(",")}]`, origin);
+  }
+}
+
 /** Keep the moving deck equipment in sync with the interpolated replay aircraft. */
 export function sampleDeckMotion(a: DeckMotion | undefined, b: DeckMotion | undefined, mix: number): DeckMotion | undefined {
   if (!a || !b) return mix === 1 ? b : a;

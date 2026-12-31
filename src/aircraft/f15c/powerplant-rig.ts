@@ -1,9 +1,12 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, MathUtils, Mesh, MeshStandardMaterial, Object3D } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { F15C_MUZZLE } from "../../flight/cannon";
 import { F15C_NOZZLE } from "./design";
 import { gunBlur, gunCurves, gunShake, type GunCurves } from "./gun-spool";
 
 const nozzlePart = /^(?:(?:Convergent_petal|Divergent_petal|Nozzle_actuator|Nozzle_link|Nozzle_hinge)_(Left|Right)_\d+|(?:Nozzle_throat|Nozzle_exit|Afterburner_liner)_(Left|Right))$/;
+/** Nozzle travel, in metres, too small to see. The damped engine power never quite settles. */
+const NOZZLE_STEP = 1e-4;
 const rotorPart = /^(?:Gun_(?:barrel|muzzle_face)_[1-6]|M61_(?:front_retainer|rear_retainer|center_hub))$/;
 const smooth = (z: number, a: number, b: number) => {
   const t = MathUtils.clamp((z - a) / (b - a), 0, 1);
@@ -24,6 +27,7 @@ export class F15CPowerplantRig {
   readonly rotor = new Group();
   readonly movingRoots: Object3D[] = [];
   private nozzles: NozzleMesh[] = [];
+  private batches: { mesh: Mesh; parts: NozzleMesh[] }[] = [];
   private rotorParents: { mesh: Object3D; parent: Object3D }[] = [];
   private blurParts: { mesh: Mesh; material: MeshStandardMaterial; original: MeshStandardMaterial }[] = [];
   private throat = NaN;
@@ -75,6 +79,47 @@ export class F15CPowerplantRig {
     }
     this.apply(0, 0, 0);
   }
+  /** In flight the petals share draws. Each actuator still writes its own slice of the buffers. */
+  batchNozzles() {
+    if (this.batches.length) return;
+    const groups = new Map<string, NozzleMesh[]>();
+    for (const part of this.nozzles) {
+      const { mesh } = part;
+      // The inspection view measures each exit ring by name.
+      if (!mesh.parent || !mesh.visible || mesh.children.length || mesh.name.startsWith("Nozzle_exit_") || Array.isArray(mesh.material) || mesh.material.transparent) continue;
+      mesh.updateMatrix();
+      const key = [mesh.parent.id, mesh.material.uuid, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder, mesh.frustumCulled, mesh.matrix.elements].join("|");
+      const group = groups.get(key) ?? [];
+      group.push(part);
+      groups.set(key, group);
+    }
+    for (const parts of groups.values()) {
+      if (parts.length < 2) continue;
+      const geometry = mergeGeometries(parts.map(part => part.geometry));
+      if (!geometry) continue;
+      const first = parts[0].mesh;
+      const batch = first.clone(false);
+      batch.name = "Nozzle petals and linkages";
+      batch.onBeforeRender = first.onBeforeRender;
+      batch.geometry = geometry;
+      geometry.computeBoundingSphere();
+      geometry.boundingSphere!.radius += .036;
+      for (const [key, name] of [["positions", "position"], ["normals", "normal"]] as const) {
+        const attribute = geometry.getAttribute(name) as BufferAttribute;
+        attribute.setUsage(DynamicDrawUsage);
+        let offset = 0;
+        for (const part of parts) {
+          const length = part[key].array.length;
+          part[key].array = attribute.array.subarray(offset, offset + length);
+          offset += length;
+        }
+      }
+      first.parent!.add(batch);
+      this.batches.push({ mesh: batch, parts });
+      this.movingRoots.push(batch);
+      for (const { mesh } of parts) mesh.removeFromParent();
+    }
+  }
   apply(power: number, burner: number, gunAngle: number, gunSpeed = 0) {
     this.rotor.rotation.z = -gunAngle;
     const blur = gunBlur(gunSpeed);
@@ -89,30 +134,37 @@ export class F15CPowerplantRig {
     }
     const { throat, exit } = nozzleAperture(power, burner);
     if (throat === this.throat && exit === this.exit) return;
+    const closed = throat === 0 && exit === 0;
+    if (!closed && Math.abs(throat - this.throat) < NOZZLE_STEP && Math.abs(exit - this.exit) < NOZZLE_STEP) return;
     this.throat = throat; this.exit = exit;
     for (const { positions, normals, rest, restNormals, profile } of this.nozzles) {
-      for (let i = 0; i < positions.count; i++) {
-        const j = i * 3, k = i * 7;
-        if (throat === 0 && exit === 0) {
-          positions.setXYZ(i, rest[j], rest[j + 1], rest[j + 2]);
-          normals.setXYZ(i, restNormals[j], restNormals[j + 1], restNormals[j + 2]);
-          continue;
-        }
+      const p = positions.array, n = normals.array;
+      if (closed) { p.set(rest); n.set(restNormals); }
+      else for (let j = 0, k = 0; j < rest.length; j += 3, k += 7) {
         const ux = profile[k], uy = profile[k + 1], r = profile[k + 2];
         const d = profile[k + 3] * throat + profile[k + 4] * exit;
         const dz = profile[k + 5] * throat + profile[k + 6] * exit;
-        positions.setXYZ(i, rest[j] + ux * d, rest[j + 1] + uy * d, rest[j + 2]);
+        p[j] = rest[j] + ux * d; p[j + 1] = rest[j + 1] + uy * d;
         // Inverse-transpose Jacobian keeps the authored faceted/smooth normals.
         const nr = restNormals[j] * ux + restNormals[j + 1] * uy;
         const nt = (-restNormals[j] * uy + restNormals[j + 1] * ux) / (1 + d / r);
         const nx = nr * ux - nt * uy, ny = nr * uy + nt * ux, nz = restNormals[j + 2] - dz * nr;
-        const length = Math.hypot(nx, ny, nz);
-        normals.setXYZ(i, nx / length, ny / length, nz / length);
+        const scale = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+        n[j] = nx * scale; n[j + 1] = ny * scale; n[j + 2] = nz * scale;
       }
       positions.needsUpdate = true; normals.needsUpdate = true;
     }
+    for (const { mesh: { geometry } } of this.batches) {
+      geometry.attributes.position.needsUpdate = geometry.attributes.normal.needsUpdate = true;
+    }
   }
   dispose() {
+    for (const { mesh, parts } of this.batches) {
+      mesh.parent?.add(...parts.map(part => part.mesh));
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+    this.batches = [];
     for (const { mesh, original, geometry } of this.nozzles) { mesh.geometry = original; geometry.dispose(); }
     this.rotor.rotation.set(0, 0, 0);
     this.rotor.updateWorldMatrix(true, true);

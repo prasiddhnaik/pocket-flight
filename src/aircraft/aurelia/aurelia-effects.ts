@@ -8,12 +8,12 @@ export class AureliaEffects {
   readonly motion = Object.assign(new JetMotion(), { fanPhase: 0 });
   private mixer: T.AnimationMixer;
   private lights: T.Mesh[] = [];
-  private heat: T.Mesh[] = [];
-  private clock = { value: 0 };
   private reduced = false;
   private reference = false;
   private referenceControls?: ReturnType<typeof bindAureliaFlightControls>;
   private gearAction: T.AnimationAction;
+  /** Names of the nodes the gear animation moves. */
+  readonly animatedNodes: string[];
   constructor(
     private root: T.Object3D,
     clips: T.AnimationClip[],
@@ -28,6 +28,7 @@ export class AureliaEffects {
     if (!tracks.length)
       throw new Error("Aurelia Blender gear animation is missing");
     const unique = [...new Map(tracks.map((t) => [t.name, t])).values()];
+    this.animatedNodes = unique.map((t) => T.PropertyBinding.parseTrackName(t.name).nodeName);
     this.gearAction = this.mixer.clipAction(
       new T.AnimationClip("Blender gear cycle", -1, unique),
     );
@@ -58,37 +59,7 @@ export class AureliaEffects {
       root.add(light);
       this.lights.push(light);
     }
-    for (const side of [-1, 1]) {
-      const m = new T.MeshPhysicalMaterial({
-        color: 0xffffff,
-        roughness: 0,
-        metalness: 0,
-        transmission: 1,
-        thickness: 0.01,
-        ior: 1.008,
-        depthWrite: false,
-      });
-      m.onBeforeCompile = (shader) => {
-        shader.uniforms.exhaustTime = this.clock;
-        shader.fragmentShader =
-          "uniform float exhaustTime;\n" + shader.fragmentShader;
-        shader.fragmentShader = shader.fragmentShader.replace(
-          "#include <normal_fragment_begin>",
-          `#include <normal_fragment_begin>
-          normal = normalize(normal + vec3(sin(vViewPosition.y*31.0+exhaustTime*9.0),cos(vViewPosition.x*27.0-exhaustTime*7.0),0.0)*0.12);`,
-        );
-      };
-      const heat = new T.Mesh(new T.SphereGeometry(1, 20, 12), m);
-      heat.position.set(
-        side * (this.reference ? 1.5015 : 3.26),
-        this.reference ? 3.21 : 4.25,
-        this.reference ? 6.6 : 12.4,
-      );
-      heat.scale.set(0.48, 0.48, 2.5);
-      heat.frustumCulled = false;
-      root.add(heat);
-      this.heat.push(heat);
-    }
+    // No heat shimmer here: any transmissive material makes three.js draw the whole scene twice.
   }
   setReducedMotion(value: boolean) {
     this.reduced = value;
@@ -137,10 +108,5 @@ export class AureliaEffects {
                 ? (s.time + 0.5) % 1.25 < 0.09
                 : phase < 0.08 || (phase > 0.2 && phase < 0.28))))),
     );
-    this.clock.value = s.time;
-    this.heat.forEach((o) => {
-      o.visible = s.rpm > 0.12 && !this.reduced;
-      (o.material as T.MeshPhysicalMaterial).ior = 1 + 0.008 * s.rpm;
-    });
   }
 }

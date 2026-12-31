@@ -9,6 +9,10 @@ import type { AircraftId, AircraftModel } from "../aircraft/aircraft";
 import type { FinchVariant } from "../aircraft/finch/attack";
 import { initialJetInput } from "../aircraft/jet-effects";
 import { makeAircraft } from "../aircraft/aircraft";
+import { batchAircraft, trimShadowCasters } from "../aircraft/draw-batches";
+import { FarParts, farAirframes, loadFarModel, type FarModel } from "../aircraft/far-model";
+import { PILOT_FAR_URL } from "../aircraft/pilot";
+import { STORMBIRD_FAR_URL } from "../aircraft/stormbird/stormbird-config";
 import { FlightPhysics } from "./physics";
 import { setupEngineOut } from "./engine-out";
 import { setupRunwayApproach } from "./runway-approach";
@@ -88,7 +92,7 @@ export class PocketFlight {
   private recordingPaint = 0;
   private recordingVariant: FinchVariant = "trainer";
   private paintIndex = 0;
-  private savedStamp = "";
+  private savedFrame: ReplayFrame | null = null;
   private nextArchive = 10;
   private suspended = false;
   private archive = new ReplayArchive(() => this.replayLibrary);
@@ -113,6 +117,8 @@ export class PocketFlight {
   private vfxViewport = new T.Vector2();
   private result: FlightResult | null = null;
   private disposed = false;
+  private farParts: FarParts | null = null;
+  private farPilot: FarModel | null = null;
   private reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   get replayLibrary() {
@@ -168,7 +174,8 @@ export class PocketFlight {
     this.camera.position.set(-740, 480, 1100);
     this.camera.lookAt(-20, 50, -120);
     this.frame = requestAnimationFrame(this.tick);
-    void Promise.all([this.aircraft.ready, this.world.ready]).then(
+    const first = this.aircraft;
+    void Promise.all([first.ready.then(() => this.lightenAircraft(first)), this.world.ready]).then(
       () => this.warmShaders(),
       () => {},
     );
@@ -264,12 +271,13 @@ export class PocketFlight {
     };
   }
   async archiveReplay() {
-    const stamp = `${this.recordingId}:${this.replay.duration}:${this.replay.length}`;
-    if (stamp === this.savedStamp) return this.recordingId;
     const replay = this.savedReplayDetails();
     if (!replay) return null;
-    await this.archive.save(replay, this.replay.toArray());
-    if (replay.id === this.recordingId) this.savedStamp = stamp;
+    // A full ring can advance without changing its length or duration.
+    const last = this.replay.at(this.replay.length - 1);
+    if (last === this.savedFrame) return this.recordingId;
+    await this.archive.save(replay, this.replay);
+    if (replay.id === this.recordingId) this.savedFrame = last;
     return replay.id;
   }
   private archiveQuietly() {
@@ -343,13 +351,36 @@ export class PocketFlight {
       next.dispose();
       return;
     }
+    this.lightenAircraft(next);
     this.scene.remove(this.aircraft.group);
+    this.farParts?.dispose();
+    this.farParts = null;
     this.aircraft.dispose();
     this.aircraft = next;
     this.scene.add(next.group);
     this.physics.aircraftId = id;
     this.audio.voice = engineVoice(id);
     this.warmShaders();
+  }
+  /** Cuts draws that cannot be seen; the model's parts, poses and collisions stay as authored. */
+  private lightenAircraft(aircraft: AircraftModel) {
+    trimShadowCasters(aircraft.group, this.world.shadowTexel);
+    batchAircraft(aircraft);
+    // The full models draw until these arrive, and still do if they fail.
+    const skipped = (error: unknown) => console.warn("Distant models are unavailable", error);
+    if (aircraft.pilot && !this.farPilot) loadFarModel(PILOT_FAR_URL).then((model) => { this.farPilot = model; }, skipped);
+    const asset = farAirframes[aircraft.id];
+    const url = asset ? `/assets/${asset}-far.bin` : aircraft.id === "stormbird" ? STORMBIRD_FAR_URL : null;
+    if (url)
+      loadFarModel(url).then((model) => {
+        if (this.aircraft === aircraft && !this.disposed) this.farParts = new FarParts(aircraft.group, model);
+      }, skipped);
+  }
+  /** Simplifies whatever is too far away to show the difference. */
+  private updateDetail() {
+    const pixels = this.renderer.domElement.height;
+    this.farParts?.update(this.camera, pixels);
+    if (this.farPilot) this.aircraft.pilot?.setDetail(this.farPilot, this.camera, pixels);
   }
   // Programs otherwise compile on first draw: takeoff dust, flames, rings and
   // dusk would each stall a frame. Compile hidden objects and night lighting
@@ -455,7 +486,7 @@ export class PocketFlight {
     this.recordingPaint = this.paintIndex;
     this.recordingVariant = this.aircraft.variant;
     this.nextArchive = 10;
-    this.savedStamp = "";
+    this.savedFrame = null;
     this.replayVideo.reset();
     this.replayLive = this.replaySample = null;
     this.mission = flightRoute(mission, this.aircraft.id);
@@ -1137,6 +1168,7 @@ export class PocketFlight {
       this.world.updateCarrier(position, flight?.deckMotion, flight?.recovery.cable(position, quaternion));
     }
     this.world.focusSun(this.aircraft.group.position);
+    this.updateDetail();
     this.renderer.render(this.scene, this.camera);
     this.replayVideo.draw(this.renderer.domElement);
     if (this.mode === "replay" && this.replayEnded) {
@@ -1252,6 +1284,7 @@ export class PocketFlight {
     cancelAnimationFrame(this.frame);
     window.removeEventListener("resize", this.resize);
     this.input.dispose();
+    this.farParts?.dispose();
     this.aircraft.dispose();
     this.vfx.dispose();
     this.cannon.dispose();

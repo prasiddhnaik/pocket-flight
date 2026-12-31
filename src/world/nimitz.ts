@@ -86,7 +86,7 @@ function createLaunchEquipment(panel: T.Mesh) {
   const rams = new T.InstancedMesh(cylinder(0.068), chrome, 4);
   sleeves.name = "Deflector cylinders";
   rams.name = "Deflector pistons";
-  sleeves.frustumCulled = rams.frustumCulled = false;
+  let lastLift = 0;
   root.add(sleeves, rams);
   const up = new T.Vector3(0, 1, 0),
     axis = new T.Vector3(),
@@ -104,7 +104,8 @@ function createLaunchEquipment(panel: T.Mesh) {
       : 0;
     shoe.position.y -= 0.16 * tucked;
     sleeves.visible = rams.visible = lift > 0.005;
-    if (!sleeves.visible) return;
+    if (!sleeves.visible || lift === lastLift) return;
+    lastLift = lift;
     for (let i = 0; i < 4; i++) {
       const x = catapult.x + (i - 1.5) * 3.32;
       base.set(x, -0.12, panel.position.z + 4.09);
@@ -116,6 +117,8 @@ function createLaunchEquipment(panel: T.Mesh) {
       scale.y = length - 1.7;
       rams.setMatrixAt(i, matrix.compose(base.addScaledVector(axis, 1.7), rotation, scale));
     }
+    sleeves.computeBoundingSphere();
+    rams.computeBoundingSphere();
     sleeves.instanceMatrix.needsUpdate = rams.instanceMatrix.needsUpdate = true;
   }
   return { root, update };
@@ -191,7 +194,6 @@ function arrestingCables() {
     deckWires.length * 2,
   );
   mesh.name = "Arresting cables";
-  mesh.frustumCulled = false;
   mesh.receiveShadow = mesh.castShadow = true;
   const along = new T.Vector3(0, 1, 0),
     anchor = new T.Vector3(),
@@ -214,11 +216,13 @@ function arrestingCables() {
     span(index * 2 + 1, wire.right, x, y, z);
   }
   deckWires.forEach((_, index) => setWire(index));
+  mesh.computeBoundingSphere();
   let active: number | undefined;
   function update(pose?: WirePose) {
     if (!pose && active === undefined) return;
     if (active !== undefined && active !== pose?.index) setWire(active);
     if (pose) setWire(pose.index, pose);
+    mesh.computeBoundingSphere();
     mesh.instanceMatrix.needsUpdate = true;
     active = pose?.index;
   }

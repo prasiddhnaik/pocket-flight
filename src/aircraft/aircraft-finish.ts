@@ -421,8 +421,8 @@ float skinNoise(vec2 p) {
 }
 // x: panel line coverage, y: rivet coverage, z: panel tone (-1..1).
 // x: line, y: rivet, z: panel tone (-1..1), w: seam proximity for grime.
-vec4 skinPanels(vec2 p, float S, float seed) {
-  float px = max(length(vec2(dFdx(p.x), dFdy(p.x))), length(vec2(dFdx(p.y), dFdy(p.y))));
+// px: how far p moves across one drawn pixel.
+vec4 skinPanels(vec2 p, float px, float S, float seed) {
   // Long stringer bands along the flow, frames staggered per band, and some
   // frames dropped so panels merge into longer skins.
   float bandH = S * 0.62;
@@ -468,9 +468,12 @@ vec3 skinN = normalize(vSkinNormal);
 vec3 skinW = pow(abs(skinN), vec3(6.0));
 skinW /= skinW.x + skinW.y + skinW.z;
 float skinS = skinParams.x;
-vec4 skinSide = skinPanels(vec2(vSkinPos.z, vSkinPos.y), skinS, skinParams.w);
-vec4 skinTop = skinPanels(vec2(vSkinPos.z, abs(vSkinPos.x)), skinS, skinParams.w + 9.0);
-vec4 skinFront = skinW.z > 0.02 ? skinPanels(vec2(vSkinPos.y * 1.3, abs(vSkinPos.x) * 1.3), skinS, skinParams.w + 4.0) : vec4(0.0);
+// Derivatives taken inside skinPanels cost Apple GPUs about a third more and blur the lines.
+vec3 skinP = vec3(abs(vSkinPos.x), vSkinPos.yz);
+vec3 skinPx = sqrt(dFdx(skinP) * dFdx(skinP) + dFdy(skinP) * dFdy(skinP));
+vec4 skinSide = skinPanels(skinP.zy, max(skinPx.z, skinPx.y), skinS, skinParams.w);
+vec4 skinTop = skinPanels(skinP.zx, max(skinPx.z, skinPx.x), skinS, skinParams.w + 9.0);
+vec4 skinFront = skinW.z > 0.02 ? skinPanels(skinP.yx * 1.3, max(skinPx.y, skinPx.x) * 1.3, skinS, skinParams.w + 4.0) : vec4(0.0);
 vec4 skin = skinSide * skinW.x + skinTop * skinW.y + skinFront * skinW.z;
 float skinGrime = skinNoise(vec2(vSkinPos.z * 0.22 / skinS, (vSkinPos.y + abs(vSkinPos.x)) * 2.6 / skinS)) * 0.65
   + skinNoise(vec2(vSkinPos.z * 0.9 / skinS, (vSkinPos.y - abs(vSkinPos.x)) * 7.0 / skinS)) * 0.35;
@@ -493,6 +496,9 @@ for (int i = 0; i < ${MAX_DECALS}; i++) {
   if (i >= decalCount) break;
   vec4 a = decalA[i];
   vec4 b = decalB[i];
+  // Both mirrored projections fit inside this cube. Pad for rounding at the UV edges.
+  vec3 offset = abs(vec3(abs(vSkinPos.x) - abs(a.x), vSkinPos.yz - a.yz));
+  if (max(max(offset.x, offset.y), offset.z) > max(max(b.x, b.y) * 0.5, b.z) + 0.00001) continue;
   float face = floor(a.w + 0.5);
   float sideMode = b.w >= 100.0 ? 1.0 : b.w >= 50.0 ? -1.0 : 0.0;
   float slot = mod(b.w, 50.0);

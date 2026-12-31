@@ -184,6 +184,10 @@ test("catapult animation follows the aircraft, folds away, then rewinds determin
   update(start, 3, held);
   expect(arm.rotation.x).toBeLessThan(-1);
   expect(panel.rotation.x).toBeLessThan(-1);
+  const heldVersion = pistons.instanceMatrix.version;
+  expect(pistons.boundingSphere).not.toBeNull();
+  update(start, 3.1, held);
+  expect(pistons.instanceMatrix.version).toBe(heldVersion);
   const mid = start.clone().add(new Vector3(0, 0, -54));
   const shot = sampleDeckMotion(held, { ...held, stroke: 3 }, 0.5)!;
   expect(shot.stroke).toBeCloseTo(1.5);
@@ -229,6 +233,20 @@ function practice(assist = true) {
   p.reset(true, false, nimitz);
   return p;
 }
+
+test("cable culling follows the hook and resets after release", () => {
+  const { group, update } = createNimitz(new Texture());
+  const cables = group.getObjectByName("Arresting cables") as InstancedMesh;
+  const resting = cables.boundingSphere!.clone();
+  const hook = new Vector3(4, 1, 8);
+  expect(cables.frustumCulled).toBe(true);
+  expect(resting.containsPoint(hook)).toBe(false);
+  update(group.position, 1, undefined, { index: 1, x: hook.x, y: hook.y, z: hook.z });
+  expect(cables.boundingSphere!.containsPoint(hook)).toBe(true);
+  update(group.position, 2);
+  expect(cables.boundingSphere).toEqual(resting);
+  clearScenery(group);
+});
 
 test("all four cables have finite capture spans, including a crossing between frames", () => {
   const at = (distance: number, across = 0, height = 0.03) => {

@@ -1,7 +1,7 @@
 import * as T from "three";
 import { ObstacleIndex, type CollisionObstacles } from "../flight/obstacle-index";
 import { villageRoof, hangarRoof, groundPath, palmGeometry, waveNormals } from "./scenery-geometry";
-import { makeTerrainMaterial } from "./terrain-material";
+import { makeTerrainMaterial, OCEAN_SIZE } from "./terrain-material";
 import { nimitz, type DeckMotion, type WirePose } from "./nimitz-layout";
 import { loadRangeHeights, rangeLayout, rangeSurface } from "./range-island";
 import { addEnvironmentAssets, type VillageSite, type HangarSite, type LandmarkSite } from "./environment-assets";
@@ -82,6 +82,7 @@ export function makeWorld(
     roof = mat("#cd7552"),
     dark = mat("#46575a"),
     red = mat("#ed8c63");
+  const staticMeshes: T.Mesh[] = [];
   function mesh(
     g: T.BufferGeometry,
     m: T.Material,
@@ -95,6 +96,7 @@ export function makeWorld(
     a.castShadow = true;
     a.receiveShadow = true;
     parent.add(a);
+    staticMeshes.push(a);
     return a;
   }
   const sphere = new T.SphereGeometry(1, 20, 14);
@@ -302,7 +304,7 @@ export function makeWorld(
  }
  `,
   });
-  const ocean = mesh(new T.PlaneGeometry(15000, 15000), oceanMaterial);
+  const ocean = mesh(new T.PlaneGeometry(OCEAN_SIZE, OCEAN_SIZE), oceanMaterial);
   ocean.rotation.x = -Math.PI / 2;
   ocean.position.y = 0.1;
   ocean.castShadow = false;
@@ -812,6 +814,11 @@ export function makeWorld(
     sizeAttenuation: false,
   });
   scene.add(new T.Points(starsGeo, starMat));
+  // The boats, clouds and windsocks move as groups. Their parts stay fixed locally.
+  for (const part of staticMeshes) {
+    part.updateMatrix();
+    part.matrixAutoUpdate = false;
+  }
   const environment = typeof window === "undefined" ? undefined : environmentFactory(scene, villageSites, hangarSites, obstacles, land, landmarkSites, palmSites);
   // Asset loading replaces the placeholder tree proxies and adjusts buildings.
   // Keep exhaustive collision until every replacement is complete.
@@ -827,6 +834,8 @@ export function makeWorld(
     obstacles,
     get collisionObstacles() { return collisionObstacles; },
     sun,
+    /** Metres of ground one shadow-map texel covers. */
+    get shadowTexel() { return (2 * SHADOW_REACH) / sun.shadow.mapSize.x; },
     ready,
     updateCarrier(focus: T.Vector3, motion?: DeckMotion, wire?: WirePose) {
       environment?.updateCarrier(focus, lastTime, motion, wire);

@@ -1,5 +1,40 @@
 import * as T from "three";
 
+export const OCEAN_SIZE = 15000;
+// Leave a generous margin for multisampled pixels at grazing angles near the horizon.
+const SEABED_DEPTH = 16;
+
+/** Keep the full mesh for picking and low cameras. From above the opaque sea,
+ * triangles entirely below the shallows never contribute a pixel. */
+export function prepareIsland(mesh: T.Mesh) {
+  const { index, attributes } = mesh.geometry;
+  if (!index) return;
+  const position = attributes.position;
+  const source = index.array;
+  let shore = 0;
+  for (let i = 0; i < source.length; i += 3) {
+    const a = source[i], b = source[i + 1], c = source[i + 2];
+    if (Math.max(position.getY(a), position.getY(b), position.getY(c)) < -SEABED_DEPTH) continue;
+    // Swap the next visible face with the first submerged one, preserving winding.
+    if (shore !== i) {
+      index.setXYZ(i, source[shore], source[shore + 1], source[shore + 2]);
+      index.setXYZ(shore, a, b, c);
+    }
+    shore += 3;
+  }
+  const lower = new T.Vector2(), upper = new T.Vector2();
+  mesh.onBeforeRender = (_renderer, _scene, camera, geometry) => {
+    if (!(camera instanceof T.PerspectiveCamera)) return;
+    const eye = camera.matrixWorld.elements;
+    if (Math.max(Math.abs(eye[12]), Math.abs(eye[14])) >= OCEAN_SIZE / 2) return;
+    // Even the lowest corner of a wide or tilted near plane must clear the sea.
+    camera.getViewBounds(camera.near, lower, upper);
+    const radius = Math.hypot(camera.near, Math.max(-lower.x, upper.x), Math.max(-lower.y, upper.y));
+    if (eye[13] > radius + 1) geometry.setDrawRange(0, shore);
+  };
+  mesh.onAfterRender = (_renderer, _scene, _camera, geometry) => geometry.setDrawRange(0, Infinity);
+}
+
 // World-space detail stays fixed to the ground in both flight and replay cameras.
 export function makeTerrainMaterial() {
   const material = new T.MeshStandardMaterial({

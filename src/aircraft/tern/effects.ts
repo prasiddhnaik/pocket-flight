@@ -78,6 +78,8 @@ export class TernEffects {
         mat.opacity = 0.3;
         mat.roughness = 0.08;
       }
+      // A transmissive visor makes three.js draw the whole scene twice; its tint and reflections stay.
+      if (mat instanceof T.MeshPhysicalMaterial) mat.transmission = 0;
       if (mat.map) mat.map.anisotropy = 4;
       if (mat.transparent) {
         mat.depthWrite = node.castShadow = false;

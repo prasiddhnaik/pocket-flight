@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { redline, redlineTunic } from "./pilot-redline";
 import { addOptics } from "./pilot-optics";
 import { tailorTrousers } from "./pilot-trousers";
+import { addNightflare } from "./pilot-nightflare";
 import { addGarments } from "./pilot-garments";
 import { collar, face, helmetTrim, refineHead, tuckStrap } from "./pilot-face";
 import { polishKit } from "./pilot-helmet";
@@ -399,7 +400,7 @@ export async function shapeWoman(input: string, output: string) {
         const sleeves = target === "bareArms" || target === "rolledSleeves";
         const control = isPoseMorph(target) ? target : null;
         const dp = new Float32Array(count * 3), dn = new Float32Array(count * 3);
-        const accessory = target === "fittedWebbing" || target === "jacketLap";
+        const accessory = target === "fittedWebbing" || target === "jacketLap" || target === "nightflareWaist";
         for (let i = 0; !accessory && i < count; i++) {
           const p = points[i], part = parts[i], hard = centres.get(HARD[part]);
           if (target === "harnessWithoutVest" && part !== "harness") continue;
@@ -442,6 +443,7 @@ export async function shapeWoman(input: string, output: string) {
         tailorTrousers(primitive);
       }
       shapeFigures(primitive, joints, (p, arm, target) => arm ? bared(alongArm(p).t, arm, target === "rolledSleeves") : 0);
+      if (mark) addNightflare(primitive, joints);
       // The importer's second and third UV and colour sets, which no material reads.
       for (const spare of ["TEXCOORD_1", "TEXCOORD_2", "COLOR_1", "COLOR_2"]) primitive.setAttribute(spare, null);
     }

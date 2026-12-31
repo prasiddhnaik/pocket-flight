@@ -265,7 +265,7 @@ def paint_face(body, style, portrait, skin):
     uv = mesh.uv_layers.active.data
     # Match the shader's rounded throat across the neck insert and tunic.
     # The two pieces meet in the open necklines and share no vertices.
-    if style in ("redline", "offDuty"):
+    if style in ("redline", "offDuty", "nightflare"):
         torso = SOURCE["parts"].index("torso")
         insert = MANIFEST["trim"]["skin"]
         throat = {}
@@ -307,6 +307,8 @@ def paint_face(body, style, portrait, skin):
                     uv[loop].uv = (0.5 + x/0.18, (z-1.52)/0.27)
                 else:
                     uv[loop].uv = (0.5 + math.atan2(x, -y)/(2*math.pi), (z-1.52)/0.35)
+        elif style == "nightflare" and round(parts[i].value) == torso:
+            face.material_index = slot + 1
         elif round(kit[i].vector[1]) == MANIFEST["trim"]["skin"]:
             face.material_index = slot + 1
             for loop in face.loop_indices:
@@ -376,7 +378,8 @@ def wardrobe():
             "fabric": cloth[0], "leather": "#78462a" if style=="rose" else "#402c24",
             "rubber": "#191920", "brass": "#e5ad58", "steel": "#b6b7be", "light": "#63eaff",
             "scarf": "#ac241d", "ivory": "#eee8dc", "webbing": tints["harness"], "ribbing": "#191920", "inlay": cloth[1],
-            "polymer": "#3a3e42", "gunmetal": "#555b63", "grip": "#2b2d30"
+            "polymer": "#3a3e42", "gunmetal": "#555b63", "grip": "#2b2d30",
+            "nylon": "#222228", "facing": "#1b1b20"
         }
         slots = {}
         finish = {v:k for k,v in MANIFEST["trim"].items()}
@@ -490,9 +493,9 @@ for name, coords in SOURCE["joints"].items():
     assert (arm.bones[name].head_local - Vector((x,-z,y))).length < 0.001, name
 scene["Instructions"] = """POCKET FLIGHT    /    PILOT
 Select Pilot and open Object Properties > Custom Properties.
-Suit accepts numbers 1–7, with the same measurements across all looks.
+Choose a numbered suit below. The body controls are shared across looks.
 VisorOpen is 1 for an open helmet and 0 for the tinted lens.
-All seven faces share the packed portrait.png texture in Pilot • portrait.
+All faces share the packed portrait.png texture in Pilot • portrait.
 """ + "\n".join(f"{i}  {entry['name']}" for i,entry in enumerate(LOOKS,1)) + """
 
 Use Pose Mode to rotate joints and fingers. The helper collection follows the joints.

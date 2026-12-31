@@ -154,6 +154,10 @@ const surface = /* glsl */ `{
   } else if (sewn && (trimId == ${trim.leather} || trimId == ${trim.webbing})) {
     leather = 1.0;
     roughnessFactor = 0.50;
+  } else if (pilotStyle == ${suits.nightflare} && sewn && trimId == ${trim.fabric}) {
+    // Satin has a smooth face and a soft, brighter edge as it turns away.
+    roughnessFactor = 0.44;
+    textileSheen = 0.32;
   } else if (!skin && (pilotId < 2 || pilotId == ${part("vest")} || (sewn && trimId == ${trim.fabric} && p.y < 1.35))) {
     // Clean leather panels are the smoothest non-metal surface these two suits have.
     if ((pilotStyle == ${suits.redline} || pilotStyle == ${suits.widow}) && suitRough > 0.0)
@@ -176,10 +180,11 @@ const surface = /* glsl */ `{
       // Trousers are already smooth, and fold back with a reversed normal.
       if (!tailoredLeg) normal = normalize(mix(normal, smoothPilotNormal, 0.55 * leather));
     }
-    else roughnessFactor = mix(roughnessFactor, max(roughnessFactor, suitRough > 0.0 ? 0.66 : 0.78), woven);
+    else if (pilotStyle != ${suits.nightflare}) roughnessFactor = mix(roughnessFactor, max(roughnessFactor, suitRough > 0.0 ? 0.66 : 0.78), woven);
     textileSheen = (suitRough > 0.0 ? 0.12 : 0.28) * woven;
     if (pilotId < 2) {
       float drape = textileDrape(p, pilotId == 0);
+      if (pilotStyle == ${suits.nightflare}) drape *= 0.40;
       // Leather breaks into fewer, shallower folds than cloth. Jersey and rubber hardly fold.
       float slack = (coated ? 0.45 : mix(1.0, 0.62, leather)) * (1.0 - smoothstep(0.0, 0.1, suitMetal)) * (1.0 - smoothstep(0.004, 0.012, pixel));
       height -= 0.0040 * slack * drape;

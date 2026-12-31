@@ -11,7 +11,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { AureliaEffects } from "./aurelia/aurelia-effects";
 import { AureliaFlightDisplays } from "./aurelia/flight-displays";
 import { aureliaFlightOffsetY } from "./aurelia/flight-model";
-import { Pilot } from "./pilot";
+import { loadPilot, Pilot } from "./pilot";
 import { fitCanopy } from "./canopy";
 import { moveSeats } from "./outside-seats";
 import { JetEffects } from "./jet-effects";
@@ -150,7 +150,7 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
   };
   const loader = new GLTFLoader();
   if (id === "tomcat" || id === "tern") loader.setMeshoptDecoder(MeshoptDecoder);
-  model.ready = loader.loadAsync(
+  const airframe = loader.loadAsync(
       id === "tern" ? "/assets/tern-27.glb" : id === "tomcat"
         ? "/assets/tomcat-205.glb"
         : id === "f15c"
@@ -179,7 +179,7 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
         model.gear = tern.gear;
         model.wings = tern.wings;
         group.add(gltf.scene, tern.exhaust, tern.wheels.contacts);
-        return;
+        return tern.crewReady;
       }
       // The attack variant's root name selects its tactical finish.
       const finchRoot = attack ? gltf.scene.getObjectByName("Finch_U2") : undefined;
@@ -193,7 +193,6 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       fitCanopy(gltf.scene, id);
       // The rigged pilot replaces the F-15C's simple mannequin.
       if (id === "f15c") gltf.scene.traverse((node) => { if (node.name.startsWith("Pilot_")) node.visible = false; });
-      model.pilot = new Pilot(group, id);
       const part = (name: string) => {
         const node = gltf.scene.getObjectByName(name);
         if (!node) throw new Error(`The ${id} aircraft is missing ${name}.`);
@@ -286,6 +285,18 @@ export function makeAircraft(paintIndex = 0, id: AircraftId = "finch", variant: 
       model.surfaces.apply(model.surfaces.snapshot());
       model.setPaint(selectedPaint);
     });
+  // Fetch the pilot alongside the plane. Attach it after the airframe so
+  // the first child stays the airframe for batching, and wait for the seat pose.
+  if (id === "tern") {
+    model.ready = airframe; // Includes its own animated crew.
+  } else {
+    const pilot = loadPilot();
+    model.ready = Promise.all([airframe, pilot]).then(() => {
+      if (disposed) return;
+      model.pilot = new Pilot(group, id, pilot);
+      return model.pilot.ready;
+    });
+  }
   return model;
 }
 export type AircraftModel = ReturnType<typeof makeAircraft>;

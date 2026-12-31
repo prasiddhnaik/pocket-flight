@@ -26,7 +26,13 @@ if (mesa && swiftshader) throw new Error("Choose one WebGL backend.");
 type Game = {
   mode: string; time: number; cameraMode: string;
   renderer: { info: { render: { frame: number } }; getContext(): WebGL2RenderingContext };
-  aircraft: { ready: Promise<unknown>; pilot?: { ready: Promise<unknown> }; interior?: { loaded: Promise<unknown> | null } };
+  aircraft: {
+    ready: Promise<unknown>;
+    pilot?: { ready: Promise<unknown> };
+    pilotSkeleton?: object | null;
+    group: { getObjectByName(name: string): { visible: boolean } | undefined };
+    interior?: { loaded: Promise<unknown> | null };
+  };
   world: { ready: Promise<unknown> };
   physics: { position: { x: number; y: number; z: number }; velocity: { x: number; y: number; z: number; length(): number }; quaternion: { x: number; y: number; z: number; w: number }; stallSpeed: number; roll: number };
   getState(): { drawCalls: number };
@@ -48,7 +54,11 @@ async function check(page: Page, choice: Choice): Promise<Omit<Result, "choice" 
   await page.waitForFunction(() => !!window.pocketFlight, null, { timeout: 180_000 });
   const graphics = await page.evaluate(async () => {
     const g = window.pocketFlight!;
-    await Promise.all([g.aircraft.ready, g.world.ready]);
+    await g.aircraft.ready;
+    // Check the seat before world loading or the later cockpit wait can hide a late pilot.
+    if (!g.aircraft.pilotSkeleton && !g.aircraft.group.getObjectByName("Crew_mesh")?.visible)
+      throw new Error("Aircraft reported ready with an empty pilot seat");
+    await g.world.ready;
     const gl = g.renderer.getContext();
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     const name = gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER);

@@ -23,7 +23,7 @@ export const builds = [
 ] as const satisfies readonly { id: string; name: string; only?: FigureId }[];
 export type Build = Record<(typeof builds)[number]["id"], number>;
 /** The morph targets in the file, in order. Keep the pose indices stable. */
-export const morphs = ["woman", ...builds.map(({ id }) => id), "valkyrie", ...poseMorphs, "harnessWithoutVest", "bareArms", "rolledSleeves", "fittedWebbing", "jacketLap"] as const;
+export const morphs = ["woman", ...builds.map(({ id }) => id), "valkyrie", ...poseMorphs, "harnessWithoutVest", "bareArms", "rolledSleeves", "fittedWebbing", "jacketLap", "nightflareWaist"] as const;
 export const patterns = [
   { id: "solid", name: "Solid" },
   { id: "woodland", name: "Woodland" },
@@ -195,6 +195,8 @@ const designsForWomen: Look[] = [
     shell: "#eee3d0", stripe: ["#cd531f", "#433728"], leather: "#483126", gloves: "#503831", patch: "none", gear: { vest: false, harness: false, knife: false, watch: false, holster: false } },
   { suit: "altitude", name: "High Altitude", colors: ["#e8e6de", "#22252c", "#54e9ff", "#8997a2"],
     shell: "#f0ede6", stripe: ["#8997a2", "#282a31"], design: "twin", visor: "blue", leather: "#4c5257", boots: "#dededb", gloves: "#dededb", patch: "chevrons", gear: { vest: false, knife: false, watch: false, holster: false } },
+  { suit: "nightflare", name: "Nightflare", colors: ["#980d2b", "#59091d", "#8e0f28", "#520d21"],
+    shell: "#831426", stripe: ["#e5b574", "#431325"], design: "twin", leather: "#271c22", patch: "none", gear: { vest: false, harness: false, knife: false, watch: false, holster: false } },
 ];
 export const flightSuits = [
   presets.find(({ name }) => name === "Valkyrie")!,
@@ -202,6 +204,7 @@ export const flightSuits = [
     name, includesBuild: true,
     outfit: {
       ...defaultWoman, suit, camo: colors, patch: patch ?? "wings", visor: visor ?? "gold",
+      build: suit === "nightflare" ? { ...defaultWoman.build, bust: 0.77, shoulders: -0.48, hips: 0.84 } : defaultWoman.build,
       helmet: { ...defaultWoman.helmet, design: design ?? "stripe", colors: stripe, emblem: "none" as const },
       tints: { ...defaultWoman.tints, helmet: shell, vest: colors[0], harness: leather, gloves: gloves ?? "#241f20", boots: boots ?? "#251f20" },
       gear: { ...defaultWoman.gear, ...gear },
@@ -302,7 +305,10 @@ export function hiddenParts(outfit = currentOutfit()) {
   for (const item of gear) if (!wears(outfit, item.id)) for (const part of item.parts) bits |= 1 << partIndex.get(part)!;
   return bits;
 }
-const wornGeometry = new WeakMap<T.BufferGeometry, Map<number, T.BufferGeometry>>();
+// The exporter groups triangles by garment. Find the runs once, then copy
+// whole runs when dressing the pilot instead of visiting every triangle.
+type OutfitRun = { start: number; end: number; part: number; mask: number };
+const wornGeometry = new WeakMap<T.BufferGeometry, { runs: OutfitRun[]; outfits: Map<number, T.BufferGeometry> }>();
 /** The mesh without the gear left off: an extra index over the same vertices, kept for each combination. */
 export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = currentOutfit().suit, figure = currentOutfit().figure) {
   const parts = whole.getAttribute("_part"), index = whole.index;
@@ -313,44 +319,90 @@ export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = c
   const fitted = figure === "woman";
   const key = hidden + (style * 2 + Number(fitted)) * 2 ** 32;
   let kept = wornGeometry.get(whole);
-  if (!kept) wornGeometry.set(whole, (kept = new Map()));
-  let drawn = kept.get(key);
-  if (drawn) return drawn;
-  const triangles: number[] = [];
+  if (!kept) {
+    const runs: OutfitRun[] = [];
+    let run: OutfitRun | undefined;
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i), part = Math.round(parts.getX(a)), mask = kit?.getX(a) ?? 0;
+      if (!run || part !== run.part || mask !== run.mask) {
+        run = { start: i, end: i + 3, part, mask };
+        runs.push(run);
+      } else run.end = i + 3;
+    }
+    kept = { runs, outfits: new Map() };
+    wornGeometry.set(whole, kept);
+  }
+  const cached = kept.outfits.get(key);
+  if (cached) return cached;
   const torso = partIndex.get("torso")!, legs = partIndex.get("legs")!, tailoring = partIndex.get("tailoring")!;
   const covered = (hidden & (1 << partIndex.get("vest")!) ? 0 : underVest)
     | (hidden & (1 << partIndex.get("collar")!) ? 0 : underCollar)
     | (hidden & (1 << partIndex.get("harness")!) ? 0 : underHarness);
-  // The rigid vest is fitted to the standard torso. Use that surface beneath
-  // it so Redline's raised jacket edges cannot come through the vest panels.
-  const openJacket = style === suits.redline && !(covered & underVest);
-  for (let i = 0; i < index.count; i += 3) {
-    const a = index.getX(i), part = Math.round(parts.getX(a));
+  // Both jackets use the standard fitted torso under the vest. The harness
+  // also needs a close fit across the back of Nightflare's loose bomber.
+  const closedBomber = style === suits.nightflare && !!(covered & (underVest | underHarness));
+  const openJacket = (style === suits.redline && !(covered & underVest)) || (style === suits.nightflare && !closedBomber);
+  const torsoMask = openJacket ? style : 0;
+  const visible: OutfitRun[] = [];
+  let count = 0;
+  for (const run of kept.runs) {
+    const { part, mask } = run;
     if (hidden & (1 << part)) continue;
-    const mask = kit?.getX(a);
     if (kit && part === torso) {
-      if (!!mask !== openJacket) continue;
+      if (mask !== torsoMask) continue;
     } else if (mask && mask !== headgear) {
       if (!(mask & style) || mask & covered) continue;
+      if (closedBomber && (mask === suits.nightflare || mask & underCollar)) continue;
     } else if (part === tailoring && !mask && !fitted) {
       continue; // Zero-mask fittings stay on her helmet in every outfit.
     } else if (kit && part === legs && style & fittedLegs) {
       continue; // The fitted trousers already cover this surface.
     }
-    triangles.push(a, index.getX(i + 1), index.getX(i + 2));
+    visible.push(run);
+    count += run.end - run.start;
   }
-  drawn = partOf(whole, triangles);
-  kept.set(key, drawn);
+  const triangles = index.array instanceof Uint32Array ? new Uint32Array(count) : new Uint16Array(count);
+  let offset = 0;
+  for (const { start, end } of visible) {
+    triangles.set(index.array.subarray(start, end), offset);
+    offset += end - start;
+  }
+  const drawn = partOf(whole, new T.BufferAttribute(triangles, 1));
+  kept.outfits.set(key, drawn);
   return drawn;
 }
 /** Some triangles of a mesh over its own vertices, both figures included. */
-export function partOf(whole: T.BufferGeometry, triangles: number[]) {
+export function partOf(whole: T.BufferGeometry, triangles: number[] | T.BufferAttribute | null) {
   const drawn = new T.BufferGeometry();
   for (const [name, attribute] of Object.entries(whole.attributes)) drawn.setAttribute(name, attribute);
   Object.assign(drawn.morphAttributes, whole.morphAttributes);
   drawn.morphTargetsRelative = whole.morphTargetsRelative;
   drawn.setIndex(triangles);
   return drawn;
+}
+const pilotSources = new WeakMap<T.BufferGeometry, T.BufferGeometry>();
+/** Three caches the morph texture by geometry. Give each live mesh one stable
+ * view, so changing its index never repacks the shapes or mutates the source.
+ * Return the full model for outfit filtering, including after a cockpit switch. */
+export function isolatePilotIndex(mesh: T.Mesh) {
+  const whole = mesh.geometry;
+  mesh.geometry = partOf(whole, whole.index);
+  pilotSources.set(mesh.geometry, whole);
+  return whole;
+}
+/** Release this figure's morph texture and vertex bindings. Three would
+ * otherwise delete the shared vertex and index buffers along with them. */
+export function disposePilotViews(figure: T.Object3D) {
+  figure.traverse((mesh) => {
+    if (!(mesh instanceof T.Mesh)) return;
+    const view: T.BufferGeometry = mesh.geometry;
+    const whole = pilotSources.get(view);
+    if (!whole) return;
+    mesh.geometry = whole;
+    view.setIndex(null);
+    view.attributes = {};
+    view.dispose();
+  });
 }
 export type PilotBody = Pick<Outfit, "figure" | "build" | "tailored" | "suit"> & { inSeat?: boolean; gear?: Pick<Outfit["gear"], "vest" | "harness" | "mask"> };
 /** The body in a cockpit. The cushion presses the seat and the backs of the thighs flat, as deep as the average man's,
@@ -371,6 +423,7 @@ export function shape(mesh: T.Mesh, { figure, build, tailored, gear, suit, inSea
   const lowered = mesh.morphTargetDictionary?.woman;
   if (mesh.name === "Pilot_visor" && lowered !== undefined) mesh.morphTargetInfluences[lowered] = gear?.mask ? 0 : 1;
   apply("bareArms", suit === "offDuty");
+  apply("nightflareWaist", suit === "nightflare" && !gear?.vest && !gear?.harness);
   apply("rolledSleeves", suit === "rose");
   apply("harnessWithoutVest", !!gear?.harness && !gear.vest);
   apply("fittedWebbing", !!suit && !!(suits[suit] & fittedLegs));
@@ -387,6 +440,7 @@ const uniforms = {
   pilotScale: { value: 1 },
   pilotCut: { value: 0 },
   pilotStyle: { value: 0 },
+  pilotRigged: { value: false },
   /** rgb, and in w: 1 where the part wears the suit's pattern, below 0 how strongly it glows. */
   pilotTint: { value: rig.parts.map(() => new T.Vector4()) },
 };
@@ -572,6 +626,7 @@ function paint(outfit = currentOutfit()) {
   uniforms.pilotPattern.value = patterns.findIndex((p) => p.id === outfit.pattern);
   uniforms.pilotScale.value = outfit.scale;
   uniforms.pilotStyle.value = outfit.suit ? suits[outfit.suit] : 0;
+  uniforms.pilotRigged.value = outfit.gear.vest || outfit.gear.harness;
   uniforms.pilotCut.value = outfit.figure === "man" ? 0 : outfit.tailored ? 2 : 1;
   const tint = (part: string): Tint =>
     CAMO_PARTS.includes(part) ? "camo" : (FIXED[part] ?? (part === "trim" ? outfit.helmet.trim : part === "hose" ? "#202225" : (outfit.tints as Record<string, Tint | undefined>)[part]) ?? "#808080");
@@ -859,12 +914,13 @@ function dressCloth(material: T.MeshStandardMaterial) {
         else if (pilotId == ${rig.parts.indexOf("tailoring")} || pilotStyle > 1)
           pilotDye = pilotSuit(pilotId, pilotDye, suitRough, suitMetal, suitGlow);
         else if (pilotId == ${rig.parts.indexOf("head")}) pilotDye = pilotHood(vPilotRest, pilotDye, suitRough);
-        if (pilotStyle > 1 && pilotStyle != tank && pilotId == ${rig.parts.indexOf("torso")}) pilotDye = pilotArmhole(pilotDye);
+        if (pilotStyle > 1 && pilotStyle != tank && pilotStyle != nightflare && pilotId == ${rig.parts.indexOf("torso")}) pilotDye = pilotArmhole(pilotDye);
         float pilotWeave = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / ${rig.neutral.toFixed(4)};
         float pilotMetal = smoothstep(0.35, 0.75, texture2D(metalnessMap, vMetalnessMapUv).b);
         diffuseColor.rgb = mix(pilotDye * pilotWeave, diffuseColor.rgb, pilotMetal);
         if (pilotFaceVisible || thighRig || pilotId == ${rig.parts.indexOf("tailoring")}) diffuseColor.rgb = pilotDye;
         bool bareSkin = pilotId == ${rig.parts.indexOf("torso")} && (
+          (pilotStyle == nightflare && !pilotRigged) ||
           ((pilotStyle == tank || pilotStyle == rose) && suitRough == 0.51) ||
           (pilotStyle == redline && abs(vPilotRest.x) < 0.135 && vPilotRest.y > 1.18 && vPilotRest.z < 0.067)
         );
@@ -906,11 +962,11 @@ export function dress(figure: T.Object3D) {
 export function wardrobe(figure: T.Object3D, body: () => PilotBody = currentOutfit) {
   const meshes: { mesh: T.Mesh; whole: T.BufferGeometry }[] = [];
   figure.traverse((node) => {
-    if (node instanceof T.Mesh) meshes.push({ mesh: node, whole: node.geometry });
+    if (node instanceof T.Mesh) meshes.push({ mesh: node, whole: isolatePilotIndex(node) });
   });
   return () => {
     for (const { mesh, whole } of meshes) {
-      mesh.geometry = wornOf(whole);
+      mesh.geometry.setIndex(wornOf(whole).index);
       shape(mesh, body());
       if (mesh.name === "Pilot_marks") mesh.visible = marksShown();
     }

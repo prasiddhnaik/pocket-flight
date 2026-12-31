@@ -107,8 +107,8 @@ def L(text, x, y, size=0.0058, align="c", colour="white"):
     return dict(text=text, x=x, y=y, size=size, align=align, colour=colour)
 
 
-def knob(x, y, label="", r=0.0085, marks=(), node=None):
-    return dict(kind="knob", x=x, y=y, label=label, r=r, marks=list(marks), node=node)
+def knob(x, y, label="", r=0.0085, marks=(), node=None, ticks=True):
+    return dict(kind="knob", x=x, y=y, label=label, r=r, marks=list(marks), node=node, ticks=ticks)
 
 
 def rotary(x, y, label="", r=0.013, marks=()):
@@ -149,8 +149,8 @@ def grid(xs, ys, make):
 
 
 
-def auto_plate(id, surface, x0, y0, x1, y1, title, items, columns=None):
-    """Lays controls out in an even grid with a label under each one."""
+def auto_plate(id, surface, x0, y0, x1, y1, title, items, columns=None, lettering=0.0052, drop=None):
+    """Lays controls out in an even grid with a label under each one, `drop` metres down."""
     columns = columns or max(1, round((x1 - x0) / 0.052))
     rows = max(1, -(-len(items) // columns))
     top = y1 - (0.026 if title else 0.006)
@@ -161,7 +161,7 @@ def auto_plate(id, surface, x0, y0, x1, y1, title, items, columns=None):
         x, y = x0 + (col + 0.5) * cell_w, top - (row + 0.42) * cell_h
         small = min(cell_w, cell_h)
         if label:
-            legends.append(L(label, x, y - min(0.024, small * 0.42), min(0.0052, cell_w / max(4, len(label)) * 1.5)))
+            legends.append(L(label, x, y - (drop or min(0.024, small * 0.42)), min(lettering, cell_w / max(4, len(label)) * 1.5)))
         if kind == "knob":
             controls.append(knob(x, y, r=min(0.0095, small * 0.2)))
         elif kind == "rotary":
@@ -179,6 +179,31 @@ def auto_plate(id, surface, x0, y0, x1, y1, title, items, columns=None):
         else:
             controls.append(button(x, y, face=kind, w=min(0.032, cell_w * 0.74), h=min(0.018, cell_h * 0.46)))
     return plate(id, surface, x0, y0, x1, y1, title, legends, controls)
+
+
+UFC_KEYS = ("1", "2", "3", "4", "5", "CLR", "6", "7", "8", "9", "0", "ENT")
+
+
+def keypad(x, y, columns, pitch, w, h, keys=UFC_KEYS):
+    """An up-front control's keys, in rows down from (x, y), the middle of the top row."""
+    return [button(x + (i % columns - (columns - 1) / 2) * pitch[0], y - i // columns * pitch[1], face=key, w=w, h=h) for i, key in enumerate(keys)]
+
+
+def glass_unit(id, surface, x, y, title, w=0.296, h=0.208, screen=(0.211, 0.158)):
+    """The bezel of a light-aircraft display: tuning knobs down each side, page keys and twelve softkeys. The screen itself is a readout."""
+    x0, y0 = x - w / 2, y - h / 2
+    left, right = x0 + (w - screen[0]) / 4, x0 + w - (w - screen[0]) / 4
+    top = y + h / 2
+    legends = [L(title, x, top - 0.0095, 0.0062)]
+    controls = [button(x + (i - 5.5) * screen[0] / 12, y0 + 0.0125, w=0.0142, h=0.0088) for i in range(12)]
+    for column, names in ((left, ("NAV VOL", "NAV", "HDG", "ALT")), (right, ("COM VOL", "COM", "BARO"))):
+        for i, name in enumerate(names):
+            row = top - 0.036 - i * 0.043
+            legends.append(L(name, column, row + 0.0165, 0.006))
+            controls.append(knob(column, row, r=0.0068 if name.endswith("VOL") else 0.0092, ticks=False))
+    for i, name in enumerate(("MENU", "FPL", "PROC", "CLR", "ENT", "FMS")):
+        controls.append(button(right + (i % 2 - 0.5) * 0.0178, y0 + 0.046 - i // 2 * 0.0128, face=name, w=0.0162, h=0.0105))
+    return plate(id, surface, x0, y0, x0 + w, top, legends=legends, controls=controls)
 
 
 def annunciators(id, surface, x0, y0, x1, y1, title, names, columns=2):

@@ -1,0 +1,80 @@
+{
+ "scales": {
+  "airspeed": [
+   [
+    0,
+    0
+   ],
+   [
+    30,
+    18
+   ],
+   [
+    180,
+    330
+   ]
+  ],
+  "altimeter": [
+   [
+    0,
+    0
+   ],
+   [
+    1000,
+    360
+   ]
+  ],
+  "fuel": [
+   [
+    0,
+    -120
+   ],
+   [
+    220,
+    120
+   ]
+  ],
+  "gmeter": [
+   [
+    -4,
+    -150
+   ],
+   [
+    1,
+    0
+   ],
+   [
+    6,
+    150
+   ]
+  ],
+  "manifold": [
+   [
+    10,
+    -135
+   ],
+   [
+    35,
+    135
+   ]
+  ],
+  "tachometer": [
+   [
+    0,
+    -135
+   ],
+   [
+    3000,
+    135
+   ]
+  ]
+ },
+ "gauges": {
+  "prop_rpm": "tachometer",
+  "manifold": "manifold",
+  "fuel": "fuel",
+  "standby_airspeed": "airspeed",
+  "standby_altimeter": "altimeter",
+  "gmeter": "gmeter"
+ }
+}

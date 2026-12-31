@@ -37,6 +37,8 @@ export type PilotSeat = {
   outsideSize?: number;
   /** From the seat draws the hips, legs, forearms and hands: the chest and shoulders would hide the controls at any size. */
   clearSeatView?: boolean;
+  /** How far the elbows point outwards against 0.7 down; less in a narrow cabin. */
+  elbows?: number;
   /** Metres the body moves in outside views, where the airframe's own simple seat is showing. */
   outside?: V;
 };
@@ -45,22 +47,24 @@ export type PilotControls = { pitch: number; roll: number; yaw: number; power: n
 // Measured control positions (scripts/measure-pilot-seats.ts) plus each seat's posture.
 // The Tern carries its own skinned pilot. Only the other models use the shared seats.
 type SharedPilotId = Exclude<AircraftId, "tern">;
-const POSTURE: Record<SharedPilotId, { recline: number; eye?: V; size?: number; outsideSize?: number; clearSeatView?: boolean; outside?: V }> = {
+const POSTURE: Record<SharedPilotId, { recline: number; eye?: V; size?: number; outsideSize?: number; clearSeatView?: boolean; elbows?: number; outside?: V }> = {
   // 10 cm forward of the old camera so the feet reach the rudder pedals.
-  // The canopy is 7 cm above the eye. Outside, a 1.57 m figure sits lower and back against the seat, under the
-  // glass, and its boots stop short in the footwell; from the seat the full-size legs reach the pedals in view.
-  finch: { recline: 0.06, eye: [-0.3, 1.01, 0.0], outsideSize: 0.86, outside: [0, -0.1, 0.04] },
-  // The Heron's front seats are moved aft and down at load to meet the figure (see aircraft.ts); 0.56 m keeps the
-  // helmet 3 cm under the cabin roof.
-  heron: { recline: 0.2, eye: [-0.4, 0.56, -1.0] },
+  // The canopy is 7 cm above the eye and curves in beside it. Outside, a 1.57 m figure sits lower and back against the
+  // seat, under the glass, and its boots stop short in the footwell; from the seat the full-size legs reach the pedals
+  // in view. The elbows stay in, off the canopy.
+  finch: { recline: 0.06, eye: [-0.3, 1.01, 0.0], elbows: 0.13, clearSeatView: true, outsideSize: 0.86, outside: [0.02, -0.1, 0.02] },
+  // The seats of the Heron and the fighters are moved at load to meet the figure (see outside-seats.ts); 0.56 m keeps
+  // the helmet 3 cm under the cabin roof.
+  heron: { recline: 0.2, eye: [-0.4, 0.56, -1.0], clearSeatView: true },
   // Nearly upright against the jets' upright seat backs; reclining would push the hips off the cushion.
-  tomcat: { recline: 0.08, size: 0.9, clearSeatView: true, outside: [0, 0, 0.05] },
+  // Outside, a full-size figure fills the Tomcat's deep seat.
+  tomcat: { recline: 0.08, size: 0.9, clearSeatView: true, outsideSize: 1, outside: [0, -0.075, 0.03] },
   f15c: { recline: 0.05 },
-  peregrine: { recline: 0.05 },
-  stormbird: { recline: 0.05 },
+  peregrine: { recline: 0.05, clearSeatView: true },
+  stormbird: { recline: 0.05, clearSeatView: true },
   // The eye looks down on a low panel: at 1.65 m the knees stay under the sightlines to the tilt panel.
   // Outside, the airframe's seat is further outboard and forward.
-  aurelia: { recline: 0.2, size: 0.9, clearSeatView: true, outside: [-0.084, 0.053, -0.11] },
+  aurelia: { recline: 0.2, size: 0.9, clearSeatView: true, outside: [-0.084, 0.053, -0.16] },
 };
 export const pilotSeats = Object.fromEntries(
   (Object.keys(POSTURE) as SharedPilotId[]).map((id) => {
@@ -278,7 +282,7 @@ export class Pilot {
         const moved = shoulder.clone().addScaledVector(wrist.clone().sub(shoulder).normalize(), Math.min(MAX_SHRUG, gap));
         skeleton.aim(clavicle, shoulder.sub(base), moved.sub(base));
       }
-      skeleton.reach("arm", side, wrist, new T.Vector3(sign * 0.6, -0.7, 0.3), false);
+      skeleton.reach("arm", side, wrist, new T.Vector3(sign * (this.seat.elbows ?? 0.6), -0.7, 0.3), false);
       skeleton.hold(side, holdOf(side === "L" ? this.seat.left : this.seat.right), false);
     }
     // Sleeve and knee helpers depend on the finished pose only.

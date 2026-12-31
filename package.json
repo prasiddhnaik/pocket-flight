@@ -11,6 +11,7 @@
     "branding:build": "bun scripts/build-branding.ts",
     "f15c:build": "bun scripts/build-f15c.ts",
     "cockpit:build": "bash scripts/build-cockpit.sh",
+    "cockpit:shot": "bun scripts/cockpit-shot.ts",
     "pilot:build": "bash scripts/build-pilot.sh",
     "pilot:woman": "bun scripts/shape-pilot-woman.ts",
     "pilot:shot": "bun scripts/pilot-shot.ts",

@@ -134,8 +134,8 @@
   "rpm_right": "rpm",
   "ftit_left": "ftit",
   "ftit_right": "ftit",
-  "fuel": "fuel",
   "aoa": "aoa",
+  "fuel": "fuel",
   "vvi": "vvi"
  }
 }

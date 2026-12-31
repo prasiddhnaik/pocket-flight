@@ -9,13 +9,15 @@ import { aureliaFlightOffsetY } from "../../src/aircraft/aurelia/flight-model";
 import type { FitId } from "./limits";
 
 export type FitMap = { id: string; parts: { name: string; material: string; min: [number, number, number]; max: [number, number, number] }[]; surfaces: { id: string; surface: string; corners: [number, number, number][] }[] };
+/** Metres each airframe's file sits above the aircraft's origin, as aircraft.ts places it. */
+export const sceneY = { f15c: 0, peregrine: -JET_CENTER * JET_SCALE, stormbird: -STORMBIRD_CENTER, aurelia: aureliaFlightOffsetY, heron: 0, finch: 0, tomcat: 0 };
 export async function load(id: FitId) {
   const group = new T.Group();
   const { scene } = await loadGeometryOnly(new URL(`../../public/assets/cockpits/${id}.glb`, import.meta.url));
   const root = scene.getObjectByName(`${id}_cockpit`);
   if (!root) throw new Error(`Missing ${id}_cockpit`);
   root.scale.setScalar(1);
-  scene.position.y = { f15c: 0, peregrine: -JET_CENTER * JET_SCALE, stormbird: -STORMBIRD_CENTER, aurelia: aureliaFlightOffsetY }[id];
+  scene.position.y = sceneY[id];
   group.add(scene);
   const driver = cockpitDriver(cockpitSpecs[id]!, { screens: false });
   driver.bind(scene);

@@ -1,6 +1,6 @@
 import { Camera, Vector3 } from "three";
-import { LOCK_TIME, type CombatSimulation } from "../flight/combat/simulation";
-import type { WeaponKind } from "../flight/combat/loadout";
+import type { CombatSimulation } from "../flight/combat/simulation";
+import { stores, type WeaponKind } from "../flight/combat/loadout";
 
 const LOCK_COLOUR = "#ff5a4d";
 const GROUND_LABEL_RANGE = 800;
@@ -16,7 +16,7 @@ export class CombatHud {
   private seeker = document.createElement("div");
   private box = document.createElement("div");
   private pipper = document.createElement("div");
-  private inputs = { gun: false, rocket: false, missile: false };
+  private inputs = { gun: false, rocket: false, missile: false, swap: false };
   constructor(container: HTMLElement) {
     this.root.dataset.combatHud = "true";
     Object.assign(this.root.style, {
@@ -70,7 +70,7 @@ export class CombatHud {
     this.root.append(this.sights);
     const controls = document.createElement("div");
     controls.className = "combat-controls";
-    for (const [kind, label] of [["rocket", "Rocket · K"], ["missile", "Missile · L"], ["gun", "Gun · J"]] as const) {
+    for (const [kind, label] of [["rocket", "Rocket · K"], ["missile", "Missile · L"], ["gun", "Gun · J"], ["swap", "Swap · N"]] as const) {
       const button = document.createElement("button");
       button.type = "button";
       button.textContent = label;
@@ -107,7 +107,7 @@ export class CombatHud {
     this.root.append(panel);
     container.append(this.root);
   }
-  pressed(kind: WeaponKind | "gun") {
+  pressed(kind: WeaponKind | "gun" | "swap") {
     return this.inputs[kind];
   }
   hide() {
@@ -115,7 +115,7 @@ export class CombatHud {
     this.suspend();
   }
   suspend() {
-    this.inputs = { gun: false, rocket: false, missile: false };
+    this.inputs = { gun: false, rocket: false, missile: false, swap: false };
   }
   render(
     visible: boolean,
@@ -145,8 +145,9 @@ export class CombatHud {
       : locked
         ? "LOCKED · L TO FIRE"
         : simulation.lock
-          ? `ACQUIRING ${Math.round((simulation.lockTime / LOCK_TIME) * 100)}%`
+          ? `ACQUIRING ${Math.round((simulation.lockTime / simulation.seeker.lockTime) * 100)}%`
           : "SEARCHING";
+    const armed = missiles ? stores[simulation.armed ?? ""]?.label : undefined;
     const tracking = simulation.projectiles.filter((round) => round.kind === "missile" && round.target).length;
     const advice = interceptReload
       ? `MISSILES RELOADING · ${Math.ceil(interceptReload)} S` : rearming
@@ -155,10 +156,11 @@ export class CombatHud {
         ? "EMPTY · Stop on a runway to rearm"
         : `HITS ${simulation.hits} · DESTROYED ${simulation.destroyed}`;
     const gun = ammunition === null ? "" : `GUN ${ammunition} · `;
-    const label = `${gun}ROCKET ${rockets} · MISSILE ${missiles}\nSEEKER ${seeker}${tracking ? ` · ${tracking} TRACKING` : ""}\n${feedback || advice}`;
+    const label = `${gun}ROCKET ${rockets} · MISSILE ${missiles}\n${armed ?? "SEEKER"} ${seeker}${tracking ? ` · ${tracking} TRACKING` : ""}\n${feedback || advice}`;
     if (this.status.textContent !== label) this.status.textContent = label;
     this.buttons[2].disabled = ammunition === null || ammunition === 0;
     this.buttons[0].disabled = rockets === 0;
+    this.buttons[3].hidden = simulation.kinds < 2;
     this.buttons[1].disabled = missiles === 0 || !locked;
     this.sights.hidden = !aim;
     if (!aim) return;
@@ -213,7 +215,7 @@ export class CombatHud {
     const boxAt = held && missiles ? place(held.position) : null;
     this.box.style.display = boxAt ? "block" : "none";
     if (boxAt) {
-      const settle = Math.min(1, simulation.lockTime / LOCK_TIME);
+      const settle = Math.min(1, simulation.lockTime / simulation.seeker.lockTime);
       const size = locked ? 34 : 74 - 40 * settle;
       Object.assign(this.box.style, {
         left: `${boxAt.x}%`,

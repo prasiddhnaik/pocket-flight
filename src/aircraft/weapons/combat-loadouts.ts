@@ -60,6 +60,7 @@ export function combatAircraft(
   if (tomcat && !flash) return null;
   root.updateWorldMatrix(true, true);
   const hardpoints: Hardpoint[] = [];
+  const missiles = new Map<string, string>();
   if (id === "tern") {
     // Stable station order also identifies the rounds in saved replays.
     const rails = new Map<string, Object3D>();
@@ -88,10 +89,14 @@ export function combatAircraft(
     if (box && !box.isEmpty()) box.getCenter(position);
     else node.getWorldPosition(position);
     root.worldToLocal(position);
+    const station = tomcat ? node.name : `station-${hardpoints.length + 1}`;
+    const load: unknown = node.userData.storeLoad;
+    const missile = load === "rime-2" || load === "halcyon" || load === "jolt" ? load : "air-to-air";
+    missiles.set(station, missile);
     hardpoints.push({
-      id: tomcat ? node.name : `station-${hardpoints.length + 1}`,
+      id: station,
       position: [position.x, position.y, position.z],
-      loads: ["rocket", "air-to-air"],
+      loads: ["rocket", missile],
     });
   });
   if (!hardpoints.length || (tomcat && hardpoints.length !== 6)) return null;
@@ -106,7 +111,7 @@ export function combatAircraft(
     hardpoints,
     loadout: hardpoints.map((point) => ({
       hardpoint: point.id,
-      store: rocketStations.has(point.id) ? "rocket" : "air-to-air",
+      store: rocketStations.has(point.id) ? "rocket" : missiles.get(point.id)!,
     })),
     gun: flash
       ? root.worldToLocal(flash.getWorldPosition(new Vector3())).toArray()

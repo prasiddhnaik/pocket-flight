@@ -32,6 +32,7 @@ export class CombatRange {
   private visuals: CombatVisuals | null = null;
   private feedback = "";
   private feedbackTime = 0;
+  private swapping = false;
   private time = 0;
   private viewScale = 600;
   private crew = new RearmCrew();
@@ -138,13 +139,20 @@ export class CombatRange {
       this.onRearm?.();
       this.note("REARMED");
     }
+    const swap = allowed && (keys.has("KeyN") || this.hud.pressed("swap"));
+    if (swap && !this.swapping && simulation.kinds > 1) {
+      const choice = simulation.cycleMissile();
+      this.note(`MISSILE ${choice ? stores[choice].label ?? "RIME" : "AUTO"}`);
+    }
+    this.swapping = swap;
     for (const [kind, key] of [
       ["rocket", "KeyK"],
       ["missile", "KeyL"],
     ] as const) {
       const pressed = allowed && (keys.has(key) || this.hud.pressed(kind));
       if (simulation.trigger(kind, pressed, pose)) {
-        this.note(kind === "rocket" ? "ROCKET AWAY" : "FOX TWO");
+        const round = simulation.projectiles[simulation.projectiles.length - 1];
+        this.note(kind === "rocket" ? "ROCKET AWAY" : stores[round.store!].call ?? "FOX TWO");
         this.audio?.launch();
       }
     }
@@ -228,7 +236,7 @@ export class CombatRange {
           .add(pose.position)
       : null;
     const seekerEdge = aim
-      ? new Vector3(0, Math.tan((12 * Math.PI) / 180) * 1000, -1000)
+      ? new Vector3(0, Math.tan(((this.simulation?.seeker.cone ?? 12) * Math.PI) / 180) * 1000, -1000)
           .applyQuaternion(pose.quaternion)
           .add(pose.position)
       : null;

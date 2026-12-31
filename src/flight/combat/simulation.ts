@@ -1,10 +1,14 @@
 import { Quaternion, Vector3 } from "three";
 import { segmentSphere, type CannonHit } from "../cannon";
 import {
+  RIME_SEEKER,
+  seekerOf,
   stores,
   validateLoadout,
   type Hardpoint,
   type Loadout,
+  type Seeker,
+  type Snap,
   type WeaponKind,
 } from "./loadout";
 
@@ -49,8 +53,17 @@ export type Ordnance = {
   target: string | null;
   damage: number;
   lifetime: number;
+  store?: string;
+  /** Motor out: no flame and no smoke. */
+  coasting?: boolean;
+  /** The target it left the rail with, and how long it has been without one. */
+  assigned?: string | null;
+  blind?: number;
+  launchSpeed?: number;
+  /** Signed strength of the current Jolt puff. */
+  pulse?: number;
 };
-export type VisibleRound = Pick<Ordnance, "id" | "position" | "velocity" | "kind">;
+export type VisibleRound = Pick<Ordnance, "id" | "position" | "velocity" | "kind" | "store" | "coasting" | "pulse">;
 export type Station = {
   hardpoint: Hardpoint;
   store: string;
@@ -62,18 +75,17 @@ export type CombatImpact = {
   destroyed: boolean;
   /** Warheads explode; absent for gun hits. */
   warhead?: WeaponKind;
+  store?: string;
   /** Blast damage to a neighbour of the main impact. */
   splash?: boolean;
 };
 const STEP = 1 / 120;
 const FORWARD = new Vector3(0, 0, -1);
-/** Time on target before the seeker reports a lock. */
-export const LOCK_TIME = 1;
-const SEEKER_CONE = Math.cos((12 * Math.PI) / 180);
-// A seeker already tracking holds on a little wider than it can acquire.
-const SEEKER_HOLD = Math.cos((16 * Math.PI) / 180);
-const MISSILE_TURN = (70 * Math.PI) / 180;
-const MISSILE_GIMBAL = Math.cos((75 * Math.PI) / 180);
+/** Time on target before the original Rime reports a lock. */
+export const LOCK_TIME = RIME_SEEKER.lockTime;
+const radians = (degrees: number) => (degrees * Math.PI) / 180;
+// Distance past the edge of its band before a selected missile is swapped.
+const BAND_SLACK = 150;
 const BLAST_RADIUS = 18;
 
 /** Air target closest to the boresight; the one already tracked wins while it stays in the hold cone. */
@@ -82,18 +94,20 @@ export function lockCandidate(
   targets: readonly CombatTarget[],
   tracking: string | null = null,
   designated?: string,
+  seeker: Seeker = RIME_SEEKER,
 ) {
   const forward = FORWARD.clone().applyQuaternion(pose.quaternion);
   let best: CombatTarget | null = null;
-  let bestAim = SEEKER_CONE;
+  let bestAim = Math.cos(radians(seeker.cone));
+  const hold = Math.cos(radians(seeker.hold));
   for (const target of targets) {
     if (designated && target.id !== designated) continue;
     if (target.kind !== "air" || target.health <= 0) continue;
     const delta = target.position.clone().sub(pose.position);
     const range = delta.length();
-    if (range < 30 || range >= 2500) continue;
+    if (range < 30 || range >= seeker.range) continue;
     const aim = delta.normalize().dot(forward);
-    if (target.id === tracking && aim >= SEEKER_HOLD) return target;
+    if (target.id === tracking && aim >= hold) return target;
     if (aim >= bestAim) {
       best = target;
       bestAim = aim;
@@ -116,6 +130,17 @@ export function moveOrbit(target: CombatTarget, time: number) {
     0,
     -Math.sin(angle) * orbit.speed * orbit.direction,
   );
+}
+
+/** Exact line from here to where a steady target will be when a round at `speed` arrives. */
+function intercept(from: Vector3, speed: number, target: CombatTarget) {
+  const line = target.position.clone().sub(from);
+  const { velocity } = target;
+  if (!velocity) return line;
+  const a = velocity.lengthSq() - speed * speed, b = line.dot(velocity), c = line.lengthSq();
+  const root = b * b - a * c;
+  if (a >= 0 || root < 0) return line;
+  return line.addScaledVector(velocity, (-b - Math.sqrt(root)) / a);
 }
 
 function groundIntersection(
@@ -201,6 +226,10 @@ export class CombatSimulation {
   lock: string | null = null;
   designated?: string;
   lockTime = 0;
+  /** Missile the next launch will use. */
+  armed?: string;
+  /** Kind the pilot asked for; automatic when unset or used up. */
+  preferred?: string;
   private time = 0;
   private sequence = 0;
   private accumulator = 0;
@@ -224,7 +253,50 @@ export class CombatSimulation {
     return this.time;
   }
   get locked() {
-    return this.lock !== null && this.lockTime >= LOCK_TIME;
+    return this.lock !== null && this.lockTime >= this.seeker.lockTime;
+  }
+  get seeker() {
+    return seekerOf(this.armed);
+  }
+  /** Missile kinds still aboard, in station order. */
+  private loaded() {
+    return [...new Set(this.stations
+      .filter((station) => station.remaining > 0 && stores[station.store].kind === "missile")
+      .map((station) => station.store))];
+  }
+  get kinds() {
+    return this.loaded().length;
+  }
+  /** Steps through automatic choice, then each kind aboard. Returns the new choice. */
+  cycleMissile() {
+    const kinds = this.loaded();
+    if (kinds.length < 2) return (this.preferred = undefined);
+    return (this.preferred = [undefined, ...kinds][(kinds.indexOf(this.preferred!) + 2) % (kinds.length + 1)]);
+  }
+  /** Picks the target and, with mixed missiles aboard, the one suited to its distance. */
+  private acquire(pose: WeaponPose) {
+    const carried = this.stations.filter((station) => stores[station.store].kind === "missile");
+    const aboard = this.loaded();
+    const ordinary = aboard.filter((store) => !stores[store].reserve);
+    const loaded = aboard.includes(this.preferred!) ? [this.preferred!] : ordinary.length ? ordinary : aboard;
+    const options = (loaded.length ? loaded : [carried[0]?.store]).flatMap((store) => {
+      const target = lockCandidate(pose, this.targets, this.lock, this.designated, seekerOf(store));
+      return target ? [{ store, target, range: target.position.distanceTo(pose.position) }] : [];
+    });
+    if (!options.length) {
+      if (!loaded.includes(this.armed!)) this.armed = loaded[0];
+      return null;
+    }
+    const target = (options.find((option) => option.target.id === this.lock)
+      ?? options.reduce((near, option) => (option.range < near.range ? option : near))).target;
+    const suited = options.filter((option) => option.target === target);
+    const inBand = ({ store, range }: (typeof options)[number]) => {
+      const [near, far] = seekerOf(store).band ?? [0, Infinity];
+      const slack = store === this.armed ? BAND_SLACK : 0;
+      return range >= near - slack && range < far + slack;
+    };
+    this.armed = (suited.find((option) => option.store === this.armed && inBand(option)) ?? suited.find(inBand) ?? suited[0]).store;
+    return target.id;
   }
   rearm() {
     for (const station of this.stations)
@@ -251,7 +323,8 @@ export class CombatSimulation {
     if (!rising || (kind === "missile" && !this.locked))
       return false;
     const candidates = this.stations.filter(
-      (station) => stores[station.store].kind === kind && station.remaining > 0,
+      (station) => stores[station.store].kind === kind && station.remaining > 0 &&
+        (kind === "rocket" || station.store === this.armed),
     );
     if (!candidates.length) return false;
     const station = candidates[this.nextStation[kind]++ % candidates.length];
@@ -270,6 +343,9 @@ export class CombatSimulation {
       target: kind === "missile" ? this.lock : null,
       damage: store.damage,
       lifetime: store.lifetime,
+      store: station.store,
+      ...(store.snap && { coasting: true }),
+      assigned: kind === "missile" ? this.lock : null,
     });
     return true;
   }
@@ -305,6 +381,34 @@ export class CombatSimulation {
       return impact ? [impact] : [];
     });
   }
+  private dash(round: Ordnance, snap: Snap, target: CombatTarget | undefined) {
+    const elapsed = round.age - snap.drop;
+    round.coasting = elapsed < -1e-9;
+    if (round.coasting) {
+      round.velocity.y -= 14 * STEP;
+      return;
+    }
+    const start = round.launchSpeed ??= round.velocity.length();
+    const t = Math.min(1, (elapsed + STEP) / snap.ramp);
+    const speed = start + (snap.topSpeed - start) * t * t * (3 - 2 * t);
+    round.pulse = 0;
+    if (target) {
+      const line = intercept(round.position, snap.topSpeed, target);
+      // Ease each little kick in and out, leaving a quiet finish.
+      const beat = Math.max(0, elapsed) / snap.beat;
+      const phase = (beat % 1) * 2.5;
+      const wave = phase < 1 ? Math.sin(Math.PI * phase) : 0;
+      const fade = Math.max(0, Math.min(1, (line.length() - 400) / 800));
+      round.pulse = (Math.floor(beat) % 2 ? -1 : 1) * wave ** 2 * fade;
+      const side = line.clone().cross(new Vector3(0, 1, 0)).normalize();
+      const desired = line.normalize().addScaledVector(side, 0.12 * round.pulse).normalize();
+      const turn = new Quaternion().setFromUnitVectors(round.velocity.clone().normalize(), desired);
+      const rotation = new Quaternion();
+      const arc = Math.min(rotation.angleTo(turn) * 12, radians(seekerOf(round.store).turn));
+      round.velocity.applyQuaternion(rotation.rotateTowards(turn, arc * STEP));
+    }
+    round.velocity.setLength(speed);
+  }
   step(
     dt: number,
     pose: WeaponPose,
@@ -322,32 +426,47 @@ export class CombatSimulation {
         target.respawn = Math.max(0, target.respawn - STEP);
         if (target.respawn === 0) target.health = target.maxHealth ?? 3;
       }
-      const candidate = lockCandidate(pose, this.targets, this.lock, this.designated)?.id ?? null;
+      const candidate = this.acquire(pose);
       this.lockTime =
         candidate && candidate === this.lock
-          ? Math.min(LOCK_TIME, this.lockTime + STEP)
+          ? Math.min(this.seeker.lockTime, this.lockTime + STEP)
           : 0;
       this.lock = candidate;
       this.projectiles = this.projectiles.filter((round) => {
+        const { motor } = stores[round.store ?? ""] ?? {};
+        const seeker = seekerOf(round.store);
+        if (motor) {
+          const speed = round.velocity.length();
+          round.coasting = round.age >= motor.burn;
+          round.velocity.setLength(speed + ((round.coasting ? 0 : motor.thrust) - motor.drag * speed) * STEP);
+        }
         if (round.kind === "missile") {
+          if (round.target) round.blind = 0;
+          else if (seeker.reacquire && round.assigned) {
+            round.blind = (round.blind ?? 0) + STEP;
+            if (round.blind >= seeker.reacquire) round.target = round.assigned;
+          }
           const target = this.targets.find(
             (target) => target.id === round.target && target.health > 0,
           );
-          if (target) {
+          const { snap } = stores[round.store ?? ""] ?? {};
+          if (snap) this.dash(round, snap, target);
+          else if (target) {
             const direction = round.velocity.clone().normalize();
             // Lead the target by the time of flight still to go.
-            const toGo = target.position.distanceTo(round.position) / round.velocity.length();
+            const toGo = target.position.distanceTo(round.position) /
+              Math.max(round.velocity.length(), motor && !round.coasting ? motor.cruise : 0);
             const desired = target.position
               .clone()
               .addScaledVector(target.velocity ?? new Vector3(), toGo)
               .sub(round.position)
               .normalize();
-            if (desired.dot(direction) < MISSILE_GIMBAL) round.target = null;
+            if (desired.dot(direction) < Math.cos(radians(seeker.gimbal))) round.target = null;
             else
               round.velocity.applyQuaternion(
                 new Quaternion().rotateTowards(
                   new Quaternion().setFromUnitVectors(direction, desired),
-                  MISSILE_TURN * STEP,
+                  radians(seeker.turn) * STEP,
                 ),
               );
           }
@@ -369,21 +488,21 @@ export class CombatSimulation {
             round.position,
             end,
             target.position,
-            target.radius,
+            target.radius + (target.id === round.target ? seeker.fuze ?? 0 : 0),
           );
           if (fraction !== null && (!nearest || fraction < nearest.fraction))
             nearest = { target, fraction };
         }
         if (ground !== null && (!nearest || ground <= nearest.fraction)) {
           const point = round.position.clone().lerp(end, ground);
-          impacts.push({ point, target: null, destroyed: false, warhead: round.kind });
+          impacts.push({ point, target: null, destroyed: false, warhead: round.kind, store: round.store });
           impacts.push(...this.blast(point, round.damage, null, height));
           return false;
         }
         if (nearest) {
           const point = round.position.clone().lerp(end, nearest.fraction);
           const impact = this.damage(nearest.target.id, round.damage, point);
-          if (impact) impacts.push({ ...impact, warhead: round.kind });
+          if (impact) impacts.push({ ...impact, warhead: round.kind, store: round.store });
           impacts.push(...this.blast(point, round.damage, nearest.target.id, height));
           return false;
         }

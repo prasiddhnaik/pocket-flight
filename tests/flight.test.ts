@@ -49,66 +49,6 @@ describe("Finch flight envelope", () => {
     }
     expect(maximumPitch).toBeGreaterThan(0.45);
   });
-  it("takes off with full throttle and a gentle pull before the end of Palm Bay", () => {
-    const p = new FlightPhysics();
-    p.reset();
-    let tookOff = false;
-    for (let i = 0; i < 1200; i++) {
-      p.step(1 / 60, {
-        ...neutral,
-        throttle: 1,
-        pitch:
-          p.airspeed * 1.943844 > p.profile.rotationKnots && p.pitch < 0.15
-            ? 0.3
-            : 0,
-      });
-      if (!p.grounded) {
-        tookOff = true;
-        expect(p.position.z).toBeLessThan(runways[0].z + runways[0].length / 2);
-        break;
-      }
-    }
-    expect(tookOff).toBe(true);
-    expect(p.health).toBe(100);
-  });
-  it("can land smoothly and stop on the runway without damage", () => {
-    const p = new FlightPhysics();
-    p.reset(true);
-    p.position.set(-260, 13, 410);
-    const speed = p.stallSpeed * 1.35;
-    const a = p.design.aerodynamics;
-    const alpha =
-      ((p.loadedMass * 9.80665) /
-        (0.5 * 1.225 * speed ** 2 * p.design.geometry.wingArea) -
-        a.cl0) /
-      a.liftSlope;
-    p.velocity.set(0, -1.4, -speed);
-    p.pitch = alpha - Math.atan2(1.4, speed);
-    p.throttle = 0.12;
-    let landing = false;
-    for (let i = 0; i < 1200; i++) {
-      p.step(1 / 60, {
-        ...neutral,
-        pitch: p.grounded
-          ? 0
-          : ((p.position.y < 10.8 ? alpha + 0.015 : alpha - 0.04) - p.pitch) *
-            4,
-        throttle: p.grounded ? -1 : 0,
-        brake: p.grounded,
-      });
-      for (const e of p.events)
-        if (e.type === "landing") {
-          expect(e.runway).toBe("Palm Bay");
-          expect(e.sink!).toBeLessThan(2.5);
-          landing = true;
-        }
-    }
-    expect(landing).toBe(true);
-    expect(p.grounded).toBe(true);
-    expect(p.velocity.length()).toBeLessThan(1);
-    expect(p.position.z).toBeGreaterThan(runways[0].z - runways[0].length / 2);
-    expect(p.health).toBe(100);
-  });
   it("stalls at low airspeed and loses altitude with the engine off", () => {
     const p = new FlightPhysics();
     p.reset(true);

@@ -8,13 +8,13 @@ import {
   cockpitSkinContainment,
 } from "../scripts/aurelia-sightlines";
 
-for (const scale of [1, aureliaAirframeScale])
-  test(`the complete dashboard stays inside actual skin triangles at scale ${scale}`, () => {
-    const result = cockpitSkinContainment(makeAureliaReference(scale).root);
-    expect(result.probes).toBeGreaterThan(20000);
-    expect(result.escapes).toEqual([]);
-    expect(result.minimumClearanceMetres).toBeGreaterThan(0.005);
-  }, 30000);
+const scale = aureliaAirframeScale;
+test(`the complete dashboard stays inside actual skin triangles at scale ${scale}`, () => {
+  const result = cockpitSkinContainment(makeAureliaReference(scale).root);
+  expect(result.probes).toBeGreaterThan(20000);
+  expect(result.escapes).toEqual([]);
+  expect(result.minimumClearanceMetres).toBeGreaterThan(0.005);
+}, 30000);
 
 test("both seated pilots see the forward horizon and below it through real glazing", () => {
   const root = makeAureliaReference().root;

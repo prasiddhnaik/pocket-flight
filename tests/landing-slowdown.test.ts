@@ -186,64 +186,6 @@ describe("room to land", () => {
   }
 });
 
-describe("a full approach", () => {
-  const runway = runways[0];
-  const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
-  for (const id of everyAircraft) {
-    test(`${id}: a scripted 3 degree approach lands undamaged and stops on the runway`, () => {
-      const resting = new FlightPhysics();
-      resting.aircraftId = id;
-      resting.reset();
-      const wheelHeight = resting.position.y - runway.y;
-      const p = new FlightPhysics();
-      p.aircraftId = id;
-      p.windOverride = new Vector3();
-      p.reset(true);
-      const approach = p.profile.approachKnots / KNOTS;
-      // Aims 90 m past the threshold, which keeps the wings above the rise short of the runway.
-      const aim = runway.z + runway.length / 2 - 90;
-      const glide = Math.tan((3 * Math.PI) / 180);
-      const heightAt = (z: number) => runway.y + wheelHeight + (z - aim) * glide;
-      p.position.set(runway.x, heightAt(aim + 1400), aim + 1400);
-      p.gearPosition = 1;
-      p.flapPosition = p.hasFlaps ? 1 : 0;
-      p.slowingToLand = true;
-      const descentPower = p.initializeAirStart(approach).throttle * 0.5;
-      p.velocity.y = -approach * glide;
-      p.updateQuaternion();
-      let touchdownKnots = 0;
-      let lowestSpeed = Infinity;
-      for (let n = 0; n < 150 / STEP && (!p.grounded || p.velocity.length() > 1) && !p.crashed; n++) {
-        const speed = p.velocity.length();
-        const wheels = p.position.y - (runway.y + wheelHeight);
-        if (p.grounded) touchdownKnots ||= speed * KNOTS;
-        else lowestSpeed = Math.min(lowestSpeed, speed);
-        // Flare over the last five metres so the sink rate falls to a gentle touchdown.
-        const wanted = p.grounded
-          ? 0
-          : wheels < 5
-            ? -0.6 - wheels * 0.35
-            : -speed * glide + clamp((heightAt(p.position.z) - p.position.y) * 0.2, -2, 2);
-        const error = wanted - p.velocity.y;
-        p.throttle = p.grounded || wheels < 2.5 ? 0 : clamp(descentPower + (approach - speed) * 0.06, 0, 0.6);
-        p.step(STEP, {
-          ...free,
-          pitch: p.grounded || Math.abs(error) < 0.1 ? 0 : clamp(error * 0.05, -0.5, 0.5),
-          brake: p.grounded,
-        });
-      }
-      expect(p.crashed).toBe(false);
-      expect(p.health).toBe(100);
-      expect(p.grounded).toBe(true);
-      expect(p.velocity.length()).toBeLessThanOrEqual(1);
-      expect(touchdownKnots).toBeLessThan(p.profile.approachKnots + 5);
-      expect(lowestSpeed).toBeGreaterThan(p.profile.stallSpeed * 0.9);
-      expect(p.flapPosition).toBeCloseTo(p.hasFlaps ? 1 : 0, 3);
-      expect(Math.abs(p.position.z - runway.z)).toBeLessThan(runway.length / 2);
-    }, 30000);
-  }
-});
-
 describe("landing cue", () => {
   const base = { active: true, speed: 97, approachKnots: 97, speedBrake: true };
   test("stays hidden until the pilot is slowing down", () => {

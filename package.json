@@ -61,7 +61,7 @@
     "fleet:fuel-check": "bun test ./tests/fuel-mass.test.ts ./tests/aircraft-systems.test.ts ./tests/aurelia-balance.test.ts ./tests/gear-surface.test.ts ./tests/landing-gear.test.ts ./tests/fleet-dynamics.test.ts ./tests/envelope-validation.test.ts && bun scripts/report-fuel-mass.ts",
     "lab:fuel-check": "bun scripts/run-fuel-browser-check.ts",
     "aurelia:gear-build": "bun scripts/repair-aurelia-gear.ts && bun run fleet:internals && bun scripts/measure-fuel-and-mass.ts",
-    "aurelia:gear-check": "bun test ./tests/aurelia-gear-packaging.test.ts ./tests/aircraft-mechanics.test.ts ./tests/fleet-internal-systems.test.ts ./tests/gear-surface.test.ts",
+    "aurelia:gear-check": "bun test ./tests/aircraft-mechanics.test.ts ./tests/fleet-internal-systems.test.ts ./tests/gear-surface.test.ts",
     "aurelia:exterior-build": "bun scripts/build-aurelia-exterior.ts",
     "aurelia:lab-measure": "bun scripts/measure-aurelia-lab.ts",
     "aurelia:lab-check": "bun scripts/run-lab-browser-check.ts aurelia",

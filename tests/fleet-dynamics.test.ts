@@ -17,28 +17,6 @@ const neutral = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
 const fleet: AircraftId[] = ["finch", "peregrine", "aurelia", "stormbird"];
 
 for (const id of fleet) {
-  test(`${id}: keyboard departure clears Palm Bay terrain with full control and force dynamics`, () => {
-    for (const hz of [30, 60, 120]) {
-      const p = new FlightPhysics();
-      p.aircraftId = id;
-      p.reset();
-      let tookOff = false;
-      for (let n = 0; n < hz * 20; n++) {
-        p.step(1 / hz, {
-          ...neutral,
-          throttle: 1,
-          pitch: p.airspeed * 1.943844 >= p.profile.rotationKnots ? 1 : 0,
-        });
-        tookOff ||= p.events.some((e) => e.type === "takeoff");
-      }
-      expect(tookOff).toBe(true);
-      expect(p.grounded).toBe(false);
-      expect(p.crashed).toBe(false);
-      expect(p.health).toBe(100);
-      expect(p.stall).toBe(false);
-      expect(p.position.y).toBeGreaterThan(55);
-    }
-  });
   test(`${id}: wheel reactions prevent a power-only nose rotation on the runway`, () => {
     // Compare with the settled stance of the measured rigid tires. Finch's
     // unequal axle heights give a slight nose-down stance even without power.

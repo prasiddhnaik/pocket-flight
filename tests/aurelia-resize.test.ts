@@ -43,10 +43,6 @@ test("the enlarged airframe retains furniture dimensions and a single raised flo
     ).toBeCloseTo(aureliaInteriorLayout.floorY * aureliaAirframeScale, 6);
 }, 30000);
 
-test("the requested airframe is ten percent larger than the previous 105 percent variant", () => {
-  expect(aureliaAirframeScale / 1.05).toBeCloseTo(1.1, 12);
-});
-
 test("both exhausts have a recessed annular outlet instead of a disk at the lip", () => {
   const { root } = makeAureliaReference();
   root.updateMatrixWorld(true);

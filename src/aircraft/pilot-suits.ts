@@ -7,9 +7,10 @@ export const suits = {
   afterburner: 16,
   offDuty: 32,
   altitude: 64,
+  nightflare: 2048, // Bits 7–10 are reserved for gear coverage and headgear.
 } as const;
 export type Suit = keyof typeof suits;
-export const fittedLegs = suits.valkyrie | suits.widow | suits.redline | suits.afterburner | suits.altitude;
+export const fittedLegs = suits.valkyrie | suits.widow | suits.redline | suits.afterburner | suits.altitude | suits.nightflare;
 /** The mesh builder and shader trace the same opening in bind-pose metres. */
 export const redlineCut = { base: 1.236, widest: 1.392, collar: 1.523, width: 0.092, fold: 0.026, lace: 0.01 } as const;
 export const trim = {
@@ -28,6 +29,8 @@ export const trim = {
   polymer: 13,
   gunmetal: 14,
   grip: 15,
+  nylon: 16,
+  facing: 17,
 } as const;
 
 /** Garment features underneath optional equipment. */

@@ -68,6 +68,22 @@ export function lockerPose(outfit: Outfit, seconds = 0): PilotPose {
     hands: { R: onStrap ? strapHand : "relaxed", L: loose },
   };
 
+  // The left glove rests against the dipped belt, shoulders turned away
+  // from the weight-bearing hip. Keep her standing foot placement intact.
+  if (suit === "nightflare") return {
+    joints: {
+      ...poses.herStand.joints,
+      spine: { bend: -5, spread: 6 + sway, twist: -6 },
+      chest: { bend: -1.8 - 0.85 * breath, spread: 1.2 - sway * 0.65, twist: -6 },
+      neck: { bend: 3, spread: -4, twist: 7 },
+      head: { bend: 4 + 0.65 * breath, spread: -5, twist: 21 + gaze },
+      clavicle_L: { bend: -3, spread: 1 + rise }, clavicle_R: { bend: 1, spread: -4 + rise },
+      upperarm_R: { spread: -31, bend: -4 }, forearm_R: { bend: 13 + breath, twist: -8 },
+    },
+    arms: { L: { ...poses.herStand.arms.L, wrist: [-0.204 - build.waist * 0.016 - (gear.vest ? 0.036 : 0), 1.083, -0.044],
+      fingers: [0.66, -0.62, -0.56] } },
+    hands: { L: poses.herStand.hands.L, R: loose },
+  };
   if (red) return {
     joints: {
       ...poses.herStand.joints,

@@ -34,10 +34,10 @@ for (const { id, source, out, error } of MODELS) {
     const position = Float32Array.from(primitive.getAttribute("POSITION")!.getArray()!);
     const normal = Float32Array.from(primitive.getAttribute("NORMAL")!.getArray()!);
     // Outfits show and hide whole parts of the pilot, so no simplified triangle may span two of them.
-    const part = primitive.getAttribute("_PART")?.getArray(), kit = primitive.getAttribute("_KIT")?.getArray();
+    const part = primitive.getAttribute("_PART")?.getArray(), kit = primitive.getAttribute("_KIT");
     const groups = new Map<string, number[]>();
     for (let i = 0; i < index.length; i += 3) {
-      const key = `${part?.[index[i]]}/${kit?.[index[i]]}`;
+      const key = `${part?.[index[i]]}/${kit?.getElement(index[i], [])}`;
       let group = groups.get(key);
       if (!group) groups.set(key, (group = []));
       group.push(index[i], index[i + 1], index[i + 2]);

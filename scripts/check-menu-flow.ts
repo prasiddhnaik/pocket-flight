@@ -95,15 +95,17 @@ try {
   await button(page, "Make a film").click();
   await page.locator(".studio-clip").first().waitFor({ timeout: 30_000 });
   check("Make a film opens Studio with the flight", (await page.locator(".studio-clip").count()) === 1);
+  // Close at once: the film's last save must still finish before the menu looks for it.
+  await button(page, "Close replay studio").click();
+  const next = page.locator(".main-menu-go:enabled");
+  await next.waitFor();
+  check("the same flight continues its film", (await next.innerText()) === "Continue your film");
+  await next.click();
+  await page.locator(".studio-clip").first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1500);
+  check("continuing keeps one film", (await page.getByRole("option", { name: "Untitled flight film" }).count()) === 1);
   await page.screenshot({ path: `${out}/studio.png` });
   await button(page, "Close replay studio").click();
-  // Studio covers the menu without closing it, so visit another tab to look again.
-  await page.getByRole("tab", { name: "Fly" }).click();
-  await page.waitForTimeout(500);
-  await page.getByRole("tab", { name: "Film" }).click();
-  await button(page, "Continue your film").waitFor();
-  check("the same flight continues its film", true);
 
   const memory = () => page.evaluate(() => ({ ...window.pocketFlight!.renderer.info.memory }));
   const history: Awaited<ReturnType<typeof memory>>[] = [];

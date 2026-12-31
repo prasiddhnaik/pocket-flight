@@ -285,6 +285,7 @@ function MiniMap({
 export default function App() {
   const [show, setShow] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [savingFilm, setSavingFilm] = useState(false);
   const [studioReplay, setStudioReplay] = useState<SavedReplay | null>(null);
   const viewport = useRef<HTMLDivElement>(null),
     game = useRef<PocketFlight | null>(null);
@@ -565,7 +566,9 @@ export default function App() {
     setPanel(null);
     setStudioOpen(true);
   };
-  const closeStudio = () => {
+  const closeStudio = (saved: Promise<void>) => {
+    setSavingFilm(true);
+    void saved.finally(() => setSavingFilm(false));
     setStudioOpen(false);
     game.current?.setSuspended(false);
   };
@@ -658,6 +661,7 @@ export default function App() {
           launchDisabled={launchDisabled}
           night={night}
           sound={sound}
+          studioBusy={studioOpen || savingFilm}
           library={() => game.current!.replayLibrary}
           saveFlight={async () => { await game.current?.archiveReplay(); }}
           onAircraft={(aircraft) => void changeAircraft(aircraft)}

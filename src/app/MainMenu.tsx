@@ -15,7 +15,7 @@ type Panel = "missions" | "log" | "controls" | "settings" | "customize";
 type Film = "loading" | "failed" | ReturnType<typeof filmChoice>;
 
 export function MainMenu({
-  choice, mission, switching, launchDisabled, night, sound, library, saveFlight,
+  choice, mission, switching, launchDisabled, night, sound, studioBusy, library, saveFlight,
   onAircraft, onFly, onStormwatch, onSandbox, onStudio, onPanel, onNight, onSound,
 }: {
   choice: AircraftChoice;
@@ -24,6 +24,8 @@ export function MainMenu({
   launchDisabled: boolean;
   night: boolean;
   sound: boolean;
+  /** Studio is open or saving, so the list of films may still change. */
+  studioBusy: boolean;
   library: () => ReplayLibrary;
   /** Finishes saving the flight that just ended, so it can be listed. */
   saveFlight: () => Promise<unknown>;
@@ -44,6 +46,7 @@ export function MainMenu({
     if (tab !== "Film") return;
     let open = true;
     setFilm("loading");
+    if (studioBusy) return;
     saveFlight()
       .catch(() => {})
       .then(() => Promise.all([library().listReplays(), library().listProjects()]))
@@ -52,7 +55,7 @@ export function MainMenu({
         () => { if (open) setFilm("failed"); },
       );
     return () => { open = false; };
-  }, [tab]);
+  }, [tab, studioBusy]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;

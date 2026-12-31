@@ -22,14 +22,14 @@ const clock = (seconds: number | null) =>
   seconds === null ? "--:--" : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const CAS_COLOUR = { warning: RED, caution: AMBER, advisory: CYAN };
 
-function text(c: Ctx, value: string, x: number, y: number, size: number, colour = WHITE, align: CanvasTextAlign = "left") {
+export function text(c: Ctx, value: string, x: number, y: number, size: number, colour = WHITE, align: CanvasTextAlign = "left") {
   c.font = `700 ${size}px ${FONT}`;
   c.fillStyle = colour;
   c.textAlign = align;
   c.textBaseline = "middle";
   c.fillText(value, x, y);
 }
-function stroke(c: Ctx, colour: string, width: number, ...points: number[]) {
+export function stroke(c: Ctx, colour: string, width: number, ...points: number[]) {
   c.strokeStyle = colour;
   c.lineWidth = width;
   c.beginPath();
@@ -39,7 +39,7 @@ function stroke(c: Ctx, colour: string, width: number, ...points: number[]) {
   }
   c.stroke();
 }
-function boxed(c: Ctx, x: number, y: number, w: number, h: number, fill: string, edge?: string) {
+export function boxed(c: Ctx, x: number, y: number, w: number, h: number, fill: string, edge?: string) {
   c.fillStyle = fill;
   c.fillRect(x, y, w, h);
   if (edge) {
@@ -50,7 +50,7 @@ function boxed(c: Ctx, x: number, y: number, w: number, h: number, fill: string,
 }
 
 /** Sky, ground, horizon and pitch ladder, clipped to a box and turned with the bank. */
-function attitude(c: Ctx, s: CockpitState, x: number, y: number, w: number, h: number, cx: number, cy: number, perDegree: number, labels: number) {
+export function attitude(c: Ctx, s: CockpitState, x: number, y: number, w: number, h: number, cx: number, cy: number, perDegree: number, labels: number) {
   c.save();
   c.beginPath();
   c.rect(x, y, w, h);
@@ -78,7 +78,7 @@ function attitude(c: Ctx, s: CockpitState, x: number, y: number, w: number, h: n
 }
 
 /** The heading-up picture: terrain, runways, the FMS leg and traffic, centred on the aircraft. */
-function plot(c: Ctx, s: CockpitState, f: FlightDeck, terrain: HTMLCanvasElement | undefined, area: [number, number, number, number], ox: number, oy: number, ring: number, rangeNm: number) {
+export function plot(c: Ctx, s: CockpitState, f: Pick<FlightDeck, "plan" | "traffic">, terrain: HTMLCanvasElement | undefined, area: [number, number, number, number], ox: number, oy: number, ring: number, rangeNm: number) {
   const metre = ring / (rangeNm * NM);
   const screen = (x: number, z: number) => {
     const dx = (x - s.x) * metre, dz = (z - s.z) * metre;
@@ -127,7 +127,7 @@ function plot(c: Ctx, s: CockpitState, f: FlightDeck, terrain: HTMLCanvasElement
   c.restore();
 }
 
-function ownship(c: Ctx, x: number, y: number) {
+export function ownship(c: Ctx, x: number, y: number) {
   stroke(c, WHITE, 4, x, y - 18, x, y + 16);
   stroke(c, WHITE, 4, x - 15, y - 2, x + 15, y - 2);
   stroke(c, WHITE, 3, x - 7, y + 15, x + 7, y + 15);
@@ -464,7 +464,7 @@ function terrainColour(heightFt: number, aircraftFt: number) {
 
 const SHADE = 96;
 /** A low-resolution terrain picture for the map, recoloured only as the altitude changes. */
-class TerrainShade {
+export class TerrainShade {
   private heights = new Map<string, Float32Array>();
   private canvas: HTMLCanvasElement | null = null;
   private drawn = "";

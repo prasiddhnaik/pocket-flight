@@ -1,0 +1,65 @@
+{
+ "scales": {
+  "airspeed": [
+   [
+    0,
+    0
+   ],
+   [
+    40,
+    18
+   ],
+   [
+    220,
+    330
+   ]
+  ],
+  "altimeter": [
+   [
+    0,
+    0
+   ],
+   [
+    1000,
+    360
+   ]
+  ],
+  "flaps": [
+   [
+    0,
+    -90
+   ],
+   [
+    100,
+    60
+   ]
+  ],
+  "itt": [
+   [
+    200,
+    -135
+   ],
+   [
+    1000,
+    135
+   ]
+  ],
+  "torque": [
+   [
+    0,
+    -135
+   ],
+   [
+    120,
+    135
+   ]
+  ]
+ },
+ "gauges": {
+  "standby_airspeed": "airspeed",
+  "standby_altimeter": "altimeter",
+  "torque": "torque",
+  "itt": "itt",
+  "flaps": "flaps"
+ }
+}

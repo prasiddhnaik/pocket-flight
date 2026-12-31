@@ -13,6 +13,7 @@ from layout import SCALES as STANDARD
 ID = "aurelia"
 MODEL = "public/assets/aurelia-phenom300e.glb"
 SCALE = 1.0
+DETAIL = 2
 # The layout frame sits this far aft of the airframe: everything below is in the layout frame.
 OFFSET = (0.0, 0.66, 0.0)
 FLOOR = 1.66
@@ -27,6 +28,8 @@ KNEE_WALL = 6.19
 OVERHEAD = (0.0, 5.25, 2.94)
 SCALES = STANDARD
 BACKLIT = ("overhead",)
+# The speeds the game flies this aircraft by.
+YOKE_CARD = [("VS", "80"), ("VR", "87"), ("VREF", "89")]
 PANEL_PAINT = (66, 68, 72)
 PLATE_PAINT = (28, 28, 30)
 MATERIALS = {
@@ -60,7 +63,7 @@ FRAMES = {
     "tilt": ("panel", (0.0, *TILT_TOP), TILT_ANGLE),
 }
 # Airframe frame, game axes. The glass, its seals and the airframe's own flight deck are left whole.
-CARVE = dict(min=(-1.2, 1.62, -7.0), max=(1.2, 3.6, -5.15), keep=re.compile(r"(^|/)(Cockpit|Flight_deck|Windshield_-?1_seal|Cockpit_side_window_-?1_seal)(/|$)"), touching=True)
+CARVE = dict(min=(-1.2, 1.62, -7.3), max=(1.2, 3.6, -5.15), keep=re.compile(r"(^|/)(Cockpit|Flight_deck|Windshield_-?1_seal|Cockpit_side_window_-?1_seal)(/|$)"), touching=True)
 # The airframe's simple flight deck, hidden while this one is shown. Its glareshield deck under the windshield stays.
 REPLACES = ("Cockpit_floor", "Pilot_seat_Left_mount", "Pilot_seat_Right_mount", "Yoke_Left_mount", "Yoke_Right_mount", "Centre_pedestal_mount", "Instrument_panel_mount",
             "Pedal_assembly_-1_-1_mount", "Pedal_assembly_-1_1_mount", "Pedal_assembly_1_-1_mount", "Pedal_assembly_1_1_mount", "Cockpit_partition")
@@ -92,31 +95,35 @@ def cdu_plate(id, x):
     return plate(id, "tilt", x - 0.065, -0.147, x + 0.065, -0.004, controls=keys)
 
 
+# Lettering high enough to read from the seat, further away or more slanted panels larger.
+LETTERING = {"main": 0.0072, "tilt": 0.0072, "pedestal": 0.008, "left": 0.0095, "right": 0.0095, "overhead": 0.0115}
+
+
 def group(id, surface, x0, y0, x1, y1, title, items, columns=2):
-    return auto_plate(id, surface, x0, y0, x1, y1, title, items, columns=columns)
+    return auto_plate(id, surface, x0, y0, x1, y1, title, items, columns=columns, lettering=LETTERING[surface], drop={"tilt": 0.015, "main": 0.016}.get(surface))
 
 
-GUIDANCE = auto_plate("guidance", "main", -0.295, 0.19, 0.295, 0.258, "", [("rotary", "CRS"), ("NAV", ""), ("APR", ""), ("VNV", ""), ("rotary", "HDG"), ("HDG", ""), ("FD", ""), ("AP", ""), ("YD", ""), ("XFR", ""), ("FLC", ""), ("VS", ""), ("ALT", ""), ("rotary", "ALT"), ("rotary", "CRS")], columns=15)
-GUIDANCE["legends"].append(L("CVR MIC", 0.009, 0.2495, 0.0042, "l"))
+GUIDANCE = group("guidance", "main", -0.295, 0.19, 0.295, 0.258, "", [("rotary", "CRS"), ("NAV", ""), ("APR", ""), ("VNV", ""), ("rotary", "HDG"), ("HDG", ""), ("FD", ""), ("AP", ""), ("YD", ""), ("XFR", ""), ("FLC", ""), ("VS", ""), ("ALT", ""), ("rotary", "ALT"), ("rotary", "CRS")], columns=15)
+GUIDANCE["legends"].append(L("CVR MIC", 0.009, 0.2495, 0.0058, "l"))
 # The handles beneath the tilt panel are labelled along its lower edge.
 OXYGEN = group("oxygen", "tilt", -0.715, -0.094, -0.655, -0.004, "OXYGEN", [("toggle", "SUPPLY"), ("lamp", "LOW"), ("knob", "MASK"), ("toggle", "PAX")])
-OXYGEN["legends"] += [L("EMER BRAKE", -0.66, -0.0972, 0.0042), L("PARK BRAKE", -0.58, -0.0972, 0.0042), L("CONTROL LOCK", -0.32, -0.0972, 0.0042)]
+OXYGEN["legends"] += [L("EMER BRAKE", -0.66, -0.0972, 0.0052), L("PARK BRAKE", -0.58, -0.0972, 0.0052), L("CONTROL LOCK", -0.32, -0.0972, 0.0052)]
 PLATES = [
     # A. Centre glareshield panel.
-    plate("warn_left", "main", -0.72, 0.19, -0.5, 0.258, legends=[L("ENG FIRE", -0.68, 0.244, 0.0048), L("WARN", -0.61, 0.244, 0.0048), L("CAUTION", -0.54, 0.244, 0.0048)],
+    plate("warn_left", "main", -0.72, 0.19, -0.5, 0.258, legends=[L("ENG FIRE", -0.68, 0.244, 0.0072), L("WARN", -0.61, 0.244, 0.0072), L("CAUTION", -0.54, 0.244, 0.0072)],
           controls=[guarded(-0.695, 0.214), lamp(-0.665, 0.214, "red", r=0.0065, node="Lamp_fire_left"), lamp(-0.61, 0.214, "red", r=0.012, node="Lamp_master_warning"), button(-0.54, 0.214, face="MASTER", w=0.06, h=0.024, node="Lamp_master", colour="amberbutton")]),
-    plate("warn_right", "main", 0.5, 0.19, 0.72, 0.258, legends=[L("ENG FIRE", 0.68, 0.244, 0.0048), L("WARN", 0.61, 0.244, 0.0048), L("CAUTION", 0.54, 0.244, 0.0048)],
+    plate("warn_right", "main", 0.5, 0.19, 0.72, 0.258, legends=[L("ENG FIRE", 0.68, 0.244, 0.0072), L("WARN", 0.61, 0.244, 0.0072), L("CAUTION", 0.54, 0.244, 0.0072)],
           controls=[guarded(0.695, 0.214), lamp(0.665, 0.214, "red", r=0.0065, node="Lamp_fire_right"), lamp(0.61, 0.214, "red", r=0.012, node="Copilot_Lamp_master_warning"), button(0.54, 0.214, face="MASTER", w=0.06, h=0.024, node="Copilot_Lamp_master", colour="amberbutton")]),
-    auto_plate("dcp_left", "main", -0.495, 0.19, -0.3, 0.258, "DISPLAY CONTROL", [("knob", "BARO"), ("STD", ""), ("ROSE", ""), ("ARC", ""), ("knob", "RNG"), ("TFC", ""), ("REV", "")], columns=7),
+    group("dcp_left", "main", -0.495, 0.19, -0.3, 0.258, "DISPLAY CONTROL", [("knob", "BARO"), ("STD", ""), ("ROSE", ""), ("ARC", ""), ("knob", "RNG"), ("TFC", ""), ("REV", "")], columns=7),
     GUIDANCE,
-    auto_plate("dcp_right", "main", 0.3, 0.19, 0.495, 0.258, "DISPLAY CONTROL", [("knob", "BARO"), ("STD", ""), ("ROSE", ""), ("ARC", ""), ("knob", "RNG"), ("TFC", ""), ("REV", "")], columns=7),
+    group("dcp_right", "main", 0.3, 0.19, 0.495, 0.258, "DISPLAY CONTROL", [("knob", "BARO"), ("STD", ""), ("ROSE", ""), ("ARC", ""), ("knob", "RNG"), ("TFC", ""), ("REV", "")], columns=7),
     # B. Instrument panel, outboard of each PFD; the gear module sits under the standby instrument.
-    auto_plate("dacp_left", "main", -0.715, 0.04, -0.552, 0.186, "AUDIO CONTROL", [("COM1", ""), ("COM2", ""), ("NAV1", ""), ("NAV2", ""), ("DME", ""), ("MKR", ""), ("SPKR", ""), ("PA", ""), ("knob", "VOL"), ("knob", "SIDE"), ("toggle", "MASK"), ("toggle", "EMER")], columns=4),
-    auto_plate("power", "main", -0.715, -0.055, -0.552, 0.036, "AVIONICS / ELEC POWER", [("toggle", "BATT"), ("toggle", "GEN L"), ("toggle", "GEN R"), ("toggle", "AVN"), ("guard", "DISPATCH"), ("toggle", "EMER")], columns=3),
-    plate("gear", "main", -0.056, -0.135, 0.056, 0.072, legends=[L("LANDING GEAR", 0.0, 0.0625, 0.0048), L("NOSE", 0.0, 0.0335, 0.004), L("LEFT", -0.03, 0.0095, 0.004), L("RIGHT", 0.03, 0.0095, 0.004), L("UP", 0.03, -0.015, 0.0044), L("DN", 0.03, -0.075, 0.0044)],
+    group("dacp_left", "main", -0.715, 0.04, -0.552, 0.186, "AUDIO CONTROL", [("COM1", ""), ("COM2", ""), ("NAV1", ""), ("NAV2", ""), ("DME", ""), ("MKR", ""), ("SPKR", ""), ("PA", ""), ("knob", "VOL"), ("knob", "SIDE"), ("toggle", "MASK"), ("toggle", "EMER")], columns=4),
+    group("power", "main", -0.715, -0.055, -0.552, 0.036, "AVIONICS / ELEC POWER", [("toggle", "BATT"), ("toggle", "GEN L"), ("toggle", "GEN R"), ("toggle", "AVN"), ("toggle", "DISP"), ("toggle", "EMER")], columns=3),
+    plate("gear", "main", -0.056, -0.135, 0.056, 0.072, legends=[L("LANDING GEAR", 0.0, 0.0625, 0.0068), L("NOSE", 0.0, 0.0335, 0.0066), L("LEFT", -0.03, 0.0095, 0.0066), L("RIGHT", 0.03, 0.0095, 0.0066), L("UP", 0.03, -0.015, 0.0085), L("DN", 0.03, -0.075, 0.0085)],
           controls=[lamp(0.0, 0.046, "green", r=0.0052, node="Lamp_gear_nose"), lamp(-0.03, 0.022, "green", r=0.0052, node="Lamp_gear_left"), lamp(0.03, 0.022, "green", r=0.0052, node="Lamp_gear_right"), wheel(-0.008, -0.045), button(0.0, -0.11, face="HORN MUTE", w=0.06, h=0.017)]),
-    auto_plate("dacp_right", "main", 0.552, 0.04, 0.715, 0.186, "AUDIO CONTROL", [("COM1", ""), ("COM2", ""), ("NAV1", ""), ("NAV2", ""), ("DME", ""), ("MKR", ""), ("SPKR", ""), ("PA", ""), ("knob", "VOL"), ("knob", "SIDE"), ("toggle", "MASK"), ("toggle", "EMER")], columns=4),
-    auto_plate("recorder", "main", 0.552, -0.055, 0.715, 0.036, "CVR / DATABASE", [("TEST", ""), ("ERASE", ""), ("lamp", "CVR"), ("LOAD", ""), ("USB", ""), ("lamp", "DBU")], columns=3),
+    group("dacp_right", "main", 0.552, 0.04, 0.715, 0.186, "AUDIO CONTROL", [("COM1", ""), ("COM2", ""), ("NAV1", ""), ("NAV2", ""), ("DME", ""), ("MKR", ""), ("SPKR", ""), ("PA", ""), ("knob", "VOL"), ("knob", "SIDE"), ("toggle", "MASK"), ("toggle", "EMER")], columns=4),
+    group("recorder", "main", 0.552, -0.055, 0.715, 0.036, "CVR / DATABASE", [("TEST", ""), ("ERASE", ""), ("lamp", "CVR"), ("LOAD", ""), ("USB", ""), ("lamp", "DBU")], columns=3),
     # C. Tilt panel, left to right.
     OXYGEN,
     group("cockpit_temp", "tilt", -0.655, -0.094, -0.595, -0.004, "CKPT TEMP", [("rotary", "TEMP"), ("knob", "FAN"), ("toggle", "AUTO"), ("toggle", "DEFOG")]),
@@ -135,25 +142,25 @@ PLATES = [
     plate("hour_meter", "tilt", 0.475, -0.094, 0.565, -0.004, title="FLIGHT HOURS", legends=[L("01247.3", 0.52, -0.052, 0.0105)]),
     group("pulse", "tilt", 0.565, -0.094, 0.715, -0.004, "LANDING LIGHTS", [("toggle", "LEFT"), ("toggle", "RIGHT"), ("toggle", "PULSE"), ("lamp", "ON")], columns=4),
     # Side shelves beside each seat, ending short of the panel so the tilt panel's outer ends stay in view.
-    auto_plate("tiller_left", "left", -0.78, -0.02, -0.55, 0.26, "NOSE STEERING", [("rotary", "TILLER"), ("toggle", "ARM"), ("lamp", "NWS"), ("toggle", "BRAKE"), ("knob", "MIC"), ("knob", "SPKR"), ("lamp", "O2"), ("toggle", "MASK"), ("toggle", "BOOM"), ("toggle", "LIGHT"), ("knob", "DIM"), ("RESET", "")], columns=3),
+    group("tiller_left", "left", -0.78, -0.02, -0.55, 0.26, "NOSE STEERING", [("rotary", "TILLER"), ("toggle", "ARM"), ("lamp", "NWS"), ("toggle", "BRAKE"), ("knob", "MIC"), ("knob", "SPKR"), ("lamp", "O2"), ("toggle", "MASK"), ("toggle", "BOOM"), ("toggle", "LIGHT"), ("knob", "DIM"), ("RESET", "")], columns=3),
     plate("breakers_left", "left", -0.83, -0.48, -0.55, -0.02, title="CIRCUIT BREAKERS"),
-    auto_plate("tiller_right", "right", 0.55, -0.02, 0.78, 0.26, "CHART / OXYGEN", [("rotary", "CHART"), ("toggle", "ARM"), ("lamp", "CHART"), ("toggle", "SYNC"), ("knob", "MIC"), ("knob", "SPKR"), ("lamp", "O2"), ("toggle", "MASK"), ("toggle", "BOOM"), ("toggle", "LIGHT"), ("knob", "DIM"), ("RESET", "")], columns=3),
+    group("tiller_right", "right", 0.55, -0.02, 0.78, 0.26, "CHART / OXYGEN", [("rotary", "CHART"), ("toggle", "ARM"), ("lamp", "CHART"), ("toggle", "SYNC"), ("knob", "MIC"), ("knob", "SPKR"), ("lamp", "O2"), ("toggle", "MASK"), ("toggle", "BOOM"), ("toggle", "LIGHT"), ("knob", "DIM"), ("RESET", "")], columns=3),
     plate("breakers_right", "right", 0.55, -0.48, 0.83, -0.02, title="CIRCUIT BREAKERS"),
     # D. Centre pedestal: thrust levers with their detents forward, then lighting, engine start and trim.
-    plate("thrust", "pedestal", -0.13, 0.02, 0.13, 0.3, colour="gray", legends=[L("TO", 0.0, 0.282, 0.0056), L("CLB", 0.0, 0.252, 0.0056), L("CRU", 0.0, 0.21, 0.0056), L("IDLE", 0.0, 0.1, 0.0056), L("SPD BRK", -0.098, 0.04, 0.0046), L("FLAPS", 0.098, 0.04, 0.0046), L("RET", -0.12, 0.2, 0.0042), L("EXT", -0.12, 0.12, 0.0042), L("UP", 0.12, 0.2, 0.0042), L("15", 0.12, 0.16, 0.0042), L("35", 0.12, 0.12, 0.0042)]),
-    auto_plate("lighting", "pedestal", -0.13, -0.12, 0.13, 0.02, "LIGHTING / DIMMING", [("knob", "PANEL"), ("knob", "EFIS"), ("knob", "FLOOD"), ("knob", "MAP"), ("toggle", "NAV"), ("toggle", "STROBE"), ("toggle", "BEACON"), ("toggle", "TAXI")], columns=4),
-    auto_plate("engine_start", "pedestal", -0.13, -0.22, 0.13, -0.12, "ENGINE START", [("guard", "START L"), ("guard", "START R"), ("toggle", "STOP L"), ("toggle", "STOP R")], columns=4),
-    auto_plate("trim", "pedestal", -0.13, -0.35, 0.13, -0.22, "TRIM", [("rotary", "AILERON"), ("rotary", "RUDDER"), ("toggle", "ELEV 2"), ("lamp", "SET")], columns=4),
+    plate("thrust", "pedestal", -0.13, 0.02, 0.13, 0.3, colour="gray", legends=[L("TO", 0.0, 0.262, 0.0085), L("CLB", 0.0, 0.232, 0.0085), L("CRU", 0.0, 0.19, 0.0085), L("IDLE", 0.0, 0.08, 0.0085), L("SPD BRK", -0.098, 0.04, 0.0072), L("FLAPS", 0.098, 0.04, 0.0072), L("RET", -0.12, 0.2, 0.007), L("EXT", -0.12, 0.12, 0.007), L("UP", 0.12, 0.2, 0.007), L("15", 0.12, 0.16, 0.007), L("35", 0.12, 0.12, 0.007)]),
+    group("lighting", "pedestal", -0.13, -0.12, 0.13, 0.02, "LIGHTING / DIMMING", [("knob", "PANEL"), ("knob", "EFIS"), ("knob", "FLOOD"), ("knob", "MAP"), ("toggle", "NAV"), ("toggle", "STROBE"), ("toggle", "BEACON"), ("toggle", "TAXI")], columns=4),
+    group("engine_start", "pedestal", -0.13, -0.22, 0.13, -0.12, "ENGINE START", [("guard", "START L"), ("guard", "START R"), ("toggle", "STOP L"), ("toggle", "STOP R")], columns=4),
+    group("trim", "pedestal", -0.13, -0.35, 0.13, -0.22, "TRIM", [("rotary", "AILERON"), ("rotary", "RUDDER"), ("toggle", "ELEV 2"), ("lamp", "SET")], columns=4),
     # Overhead: electrical, engines, lights and pressurisation.
-    auto_plate("electrical", "overhead", -0.36, 0.1, 0.0, 0.4, "ELECTRICAL", [("guard", "BATT"), ("toggle", "GEN 1"), ("toggle", "GEN 2"), ("toggle", "INV"), ("toggle", "BUS"), ("lamp", "AC"), ("knob", "VOLT"), ("toggle", "EMER")], columns=4),
-    auto_plate("engines", "overhead", 0.0, 0.1, 0.36, 0.4, "ENGINES", [("guard", "L FUEL"), ("guard", "R FUEL"), ("toggle", "IGN L"), ("toggle", "IGN R"), ("rotary", "START"), ("toggle", "BLEED"), ("toggle", "BOOST"), ("lamp", "FIRE")], columns=4),
-    auto_plate("lights", "overhead", -0.36, -0.14, 0.0, 0.1, "LIGHTS", [("toggle", "NAV"), ("toggle", "STROBE"), ("toggle", "BEACON"), ("toggle", "LDG"), ("toggle", "TAXI"), ("toggle", "LOGO"), ("knob", "PANEL"), ("knob", "DOME")], columns=4),
-    auto_plate("pressure", "overhead", 0.0, -0.14, 0.36, 0.1, "PRESSURE", [("rotary", "CABIN"), ("knob", "RATE"), ("toggle", "DUMP"), ("toggle", "EMER"), ("rotary", "TEMP"), ("knob", "FAN"), ("toggle", "DEFOG"), ("toggle", "ICE")], columns=4),
-    auto_plate("cabin_controls", "overhead", -0.36, -0.41, 0.2, -0.14, "CABIN", [("toggle", "SIGNS"), ("toggle", "BELTS"), ("knob", "CAB LT"), ("toggle", "ATTEND"), ("knob", "VENT"), ("CALL", "")], columns=6),
+    group("electrical", "overhead", -0.36, 0.1, 0.0, 0.4, "ELECTRICAL", [("guard", "BATT"), ("toggle", "GEN 1"), ("toggle", "GEN 2"), ("toggle", "INV"), ("toggle", "BUS"), ("lamp", "AC"), ("knob", "VOLT"), ("toggle", "EMER")], columns=4),
+    group("engines", "overhead", 0.0, 0.1, 0.36, 0.4, "ENGINES", [("guard", "L FUEL"), ("guard", "R FUEL"), ("toggle", "IGN L"), ("toggle", "IGN R"), ("rotary", "START"), ("toggle", "BLEED"), ("toggle", "BOOST"), ("lamp", "FIRE")], columns=4),
+    group("lights", "overhead", -0.36, -0.14, 0.0, 0.1, "LIGHTS", [("toggle", "NAV"), ("toggle", "STROBE"), ("toggle", "BEACON"), ("toggle", "LDG"), ("toggle", "TAXI"), ("toggle", "LOGO"), ("knob", "PANEL"), ("knob", "DOME")], columns=4),
+    group("pressure", "overhead", 0.0, -0.14, 0.36, 0.1, "PRESSURE", [("rotary", "CABIN"), ("knob", "RATE"), ("toggle", "DUMP"), ("toggle", "EMER"), ("rotary", "TEMP"), ("knob", "FAN"), ("toggle", "DEFOG"), ("toggle", "ICE")], columns=4),
+    group("cabin_controls", "overhead", -0.36, -0.41, 0.2, -0.14, "CABIN", [("toggle", "SIGNS"), ("toggle", "BELTS"), ("knob", "CAB LT"), ("toggle", "ATTEND"), ("knob", "VENT"), ("CALL", "")], columns=6),
 ]
 # Superellipses (station, half width, top, bottom, exponent) fitted to plane sections of the skin and the window edges,
 # 2-7 mm RMS, in the layout frame.
-HULL = [(6.89, 0.581, 2.486, 1.594, 2.1), (6.69, 0.641, 2.579, 1.581, 2.0), (6.49, 0.689, 2.674, 1.566, 2.0), (6.29, 0.731, 2.775, 1.545, 2.0),
+HULL = [(7.09, 0.523, 2.399, 1.6, 2.1), (6.89, 0.581, 2.486, 1.594, 2.1), (6.69, 0.641, 2.579, 1.581, 2.0), (6.49, 0.689, 2.674, 1.566, 2.0), (6.29, 0.731, 2.775, 1.545, 2.0),
         (6.09, 0.773, 2.886, 1.534, 2.0), (5.89, 0.809, 2.986, 1.514, 2.0), (5.69, 0.844, 3.074, 1.506, 2.0), (5.49, 0.873, 3.146, 1.474, 2.0),
         (5.29, 0.905, 3.218, 1.462, 2.0), (5.09, 0.936, 3.285, 1.455, 2.0), (4.89, 0.962, 3.342, 1.438, 2.0), (4.69, 0.982, 3.385, 1.415, 2.0),
         (4.49, 0.996, 3.412, 1.388, 2.0)]
@@ -215,10 +222,10 @@ def layout(k):
     # Shell: the tub to the window line, then a liner over the top with the real windows cut out.
     k.tub(HULL, SILL, [BULKHEAD, 4.86, 5.1, 5.39, 5.72, 6.0, 6.2, 6.4])
     windows = [[point - k.Vector(OFFSET) for point in k.glazing_outline(MODEL, name, SCALE)] for name in GLAZING]
-    stations = [BULKHEAD + i * 0.02 for i in range(119)]
+    stations = [BULKHEAD + i * 0.02 for i in range(125)]
     k.windowed_liner(HULL, SILL, stations, windows)
     for outline in windows:
-        k.window_frame(HULL, outline)
+        k.window_frame(HULL, outline, trim=0.044, lap=0.01)
     # Hood over the panel, reaching forward under the windshields to the wall on each side.
     wide = lambda y: k.hull_half(HULL, SILL, y) + 0.008
     side = SILL - 0.008
@@ -283,10 +290,11 @@ def layout(k):
             # Heels on the floor, the pedal arms rising through it, and clear of the tilt panel's lower edge.
             k.pedals(0.11, 5.98, FLOOR - 0.065)
         k.yoke(side_name, x, 5.68, FLOOR, 0.525)
-        k.crew_seat(x, 5.38, FLOOR, 1.958)
+        # The pilot wears a harness of their own, so the empty seat alone shows its straps.
+        k.crew_seat(x, 5.38, FLOOR, 1.958, harness=bool(prefix))
     # Pedestal top.
     k.emit("Pedestal_top", "paint", k.box(-0.136, 5.07, 1.94, 0.136, 6.0, 1.951, chamfer=0.002))
-    k.throttle("pedestal", -0.04, 0.04, 0.08, 0.3, 0.2, 0.292)
+    k.throttle("pedestal", -0.04, 0.04, 0.06, 0.28, 0.18, 0.272)
     lever(k, "Speedbrake", "knob", -0.098, PEDESTAL[1] + 0.16, 1.953, 0.05)
     lever(k, "Flap", "white", 0.098, PEDESTAL[1] + 0.16, 1.953, 0.05)
     # Trim wheels on the side of the pedestal, ahead of the seat pans.

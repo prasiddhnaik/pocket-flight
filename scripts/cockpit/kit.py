@@ -48,6 +48,8 @@ MATERIALS = {
     "carpet": ((46, 46, 48), 0.0, 0.96, {}),
     "glass": ((8, 10, 12), 0.0, 0.08, {"alpha": 0.1}),
     "hud_glass": ((170, 220, 190), 0.0, 0.04, {"alpha": 0.16}),
+    "glass_smoke": ((16, 22, 28), 0.0, 0.12, {"alpha": 0.72}),
+    "blue": ((26, 74, 150), 0.0, 0.36, {}),
 }
 
 
@@ -176,7 +178,8 @@ def lathe(profile, n=12, start=0.0):
                 verts.append((math.cos(a) * r, math.sin(a) * r, z))
         for k in range(n):
             m = (k + 1) % n
-            faces.append((base + k, base + m, base + n + m, base + n + k))
+            # A tip needs one triangle, not a quad with two corners in one place.
+            faces.append((base + k, base + m, base + n + k) if r1 == 0 else (base + k, base + n + m, base + n + k) if r0 == 0 else (base + k, base + m, base + n + m, base + n + k))
     return verts, faces, []
 
 
@@ -787,11 +790,16 @@ def yoke(side, x, y, floor_z, height):
         emit("Yoke_trim", "metal", transform(box(-0.008, -0.004, -0.005, 0.008, 0.0, 0.005, chamfer=0.0012), Matrix.Translation((sign * 0.098, -0.024, 0.044))), head, wheel)
         emit("Yoke_ptt", "red", transform(lathe([(0.0052, 0.0), (0.0052, 0.003), (0.0, 0.0045)], 8), Matrix.Translation((sign * 0.112, -0.02, 0.02)) @ Matrix.Rotation(math.pi / 2, 4, "X")), head, wheel)
     emit("Yoke_chart", "white", box(-0.042, -0.0235, -0.012, 0.042, -0.02, 0.022), head, wheel)
+    if "yoke_card" in ATLAS["rects"]:
+        card = [(-0.041, -0.011), (0.041, -0.011), (0.041, 0.021), (-0.041, 0.021)]
+        emit("Yoke_card", "atlas", ([(u, -0.0239, v) for u, v in card], [(0, 1, 2, 3)], [uv_rect("yoke_card", *corner) for corner in ((0, 0), (1, 0), (1, 1), (0, 1))]), head, wheel)
     emit("Yoke_badge", "metal", box(-0.03, -0.0245, -0.024, 0.03, -0.021, -0.016), head, wheel)
 
 
-def crew_seat(x, y, floor_z, cushion):
-    """Airliner-style crew seat beside a centre pedestal: track, column, leather cushions, arm rests clear of the side shelf and a five-point harness."""
+def crew_seat(x, y, floor_z, cushion, recline=13.0, arms=True, thigh=0.0, harness=True):
+    """Airliner-style crew seat beside a centre pedestal: track, column, leather cushions, arm rests clear of the side shelf and a five-point harness. `thigh` raises the cushion's front edge."""
+    # How far a more upright back stands forward of the harness's path, 0.6 m up.
+    upright = (math.sin(math.radians(13)) - math.sin(math.radians(recline))) * 0.6
     for rail in (x - 0.14, x + 0.14):
         emit("Seat_track", "metal_dark", box(rail - 0.012, y - 0.32, floor_z, rail + 0.012, y + 0.3, floor_z + 0.022, chamfer=0.003))
     emit("Seat_column", "metal_dark", box(x - 0.15, y - 0.2, floor_z + 0.018, x + 0.15, y + 0.16, cushion - 0.07, chamfer=0.012))
@@ -799,6 +807,7 @@ def crew_seat(x, y, floor_z, cushion):
     rings = []
     for offset, half, z0, z1 in [(0.26, 0.143, -0.07, -0.02), (0.245, 0.168, -0.075, 0.012), (0.2, 0.181, -0.08, 0.03), (0.0, 0.189, -0.08, 0.036), (-0.17, 0.185, -0.08, 0.02), (-0.21, 0.168, -0.08, 0.0)]:
         ring = []
+        z1 += thigh * max(0.0, min(1.0, (offset + 0.02) / 0.22))
         for k in range(20):
             a = k / 20 * TAU
             c, s = math.cos(a), math.sin(a)
@@ -806,8 +815,8 @@ def crew_seat(x, y, floor_z, cushion):
         rings.append(ring)
     emit("Seat_pan", "cushion", loft(rings, closed=True, reverse=True))
     for offset in (-0.09, 0.0, 0.09):
-        emit("Seat_pan_seam", "fabric", box(x + offset - 0.002, y - 0.17, cushion + 0.018, x + offset + 0.002, y + 0.22, cushion + 0.038))
-    back = Matrix.Translation((x, y - 0.21, cushion)) @ Matrix.Rotation(math.radians(13), 4, "X")
+        emit("Seat_pan_seam", "fabric", box(x + offset - 0.002, y - 0.17, cushion + 0.018, x + offset + 0.002, y + (0.02 if thigh else 0.22), cushion + 0.038))
+    back = Matrix.Translation((x, y - 0.21, cushion)) @ Matrix.Rotation(math.radians(recline), 4, "X")
     emit("Seat_back_shell", "black", box(-0.215, -0.07, 0.06, 0.215, -0.02, 0.62, chamfer=0.022), back)
     emit("Seat_back_pad", "cushion", box(-0.2, -0.025, 0.06, 0.2, 0.038, 0.6, chamfer=0.024), back)
     for z in (0.17, 0.31, 0.45):
@@ -817,24 +826,31 @@ def crew_seat(x, y, floor_z, cushion):
     emit("Seat_headrest_post", "metal", box(-0.05, -0.04, 0.6, 0.05, -0.02, 0.69), back)
     emit("Seat_headrest", "cushion", box(-0.115, -0.05, 0.66, 0.115, 0.045, 0.83, chamfer=0.03), back)
     for sign in (-1, 1):
+        # Recliner bracket joining the back to the pan.
+        emit("Seat_recliner", "metal_dark", box(x + sign * 0.172 - 0.012, y - 0.27, cushion - 0.05, x + sign * 0.172 + 0.012, y - 0.13, cushion + 0.1, chamfer=0.004))
         rest = Matrix.Translation((x + sign * 0.245, y - 0.21, cushion + 0.177))
         # The arm rest beside the pedestal is stowed up along the seat back, clear of the arm reaching for the levers.
         if sign * x < 0:
             rest = rest @ Matrix.Rotation(math.radians(103), 4, "X")
-        emit("Seat_arm", "cushion", box(-0.03, 0.0, -0.022, 0.03, 0.34, 0.02, chamfer=0.012), rest)
-        emit("Seat_arm_pivot", "metal", box(-0.038, -0.035, -0.035, 0.038, 0.015, 0.03, chamfer=0.006), rest)
-        shoulder = [(x + sign * 0.085, y - 0.3, cushion + 0.6), (x + sign * 0.09, y - 0.2, cushion + 0.52), (x + sign * 0.075, y - 0.03, cushion + 0.27), (x + sign * 0.022, y + 0.09, cushion + 0.09)]
+        if arms:
+            emit("Seat_arm", "cushion", box(-0.03, 0.0, -0.022, 0.03, 0.34, 0.02, chamfer=0.012), rest)
+            emit("Seat_arm_pivot", "metal", box(-0.038, -0.035, -0.035, 0.038, 0.015, 0.03, chamfer=0.006), rest)
+        if not harness:
+            continue
+        shoulder = [(x + sign * 0.085, y - 0.3 + upright, cushion + 0.6), (x + sign * 0.09, y - 0.2 + upright * 0.85, cushion + 0.52), (x + sign * 0.075, y - 0.03, cushion + 0.27), (x + sign * 0.022, y + 0.09, cushion + 0.09)]
         emit("Harness_shoulder", "webbing", strap(shoulder, 0.046, 0.003, (1.0, 0.0, 0.0)))
         lap = [(x + sign * 0.175, y - 0.15, cushion + 0.02), (x + sign * 0.14, y - 0.02, cushion + 0.07), (x + sign * 0.04, y + 0.09, cushion + 0.09)]
         emit("Harness_lap", "webbing", strap(lap, 0.042, 0.003))
         emit("Harness_fitting", "metal", box(x + sign * 0.08 - 0.02, y - 0.09, cushion + 0.33, x + sign * 0.08 + 0.02, y - 0.05, cushion + 0.36, chamfer=0.004))
+    if not harness:
+        return
     crotch = [(x, y + 0.2, cushion + 0.03), (x, y + 0.14, cushion + 0.06), (x, y + 0.09, cushion + 0.09)]
     emit("Harness_crotch", "webbing", strap(crotch, 0.04, 0.003, (1.0, 0.0, 0.0)))
     emit("Harness_buckle", "metal", lathe([(0.034, -0.006), (0.034, 0.006), (0.022, 0.012), (0.0, 0.012)], 18), Matrix.Translation((x, y + 0.095, cushion + 0.09)) @ Matrix.Rotation(-math.pi / 2, 4, "X"))
 
 
-def glazing_outline(path, name, scale):
-    """Reads a window's outline from the flight model, in real metres and in order round the edge."""
+def _glazing(path, name, scale):
+    """A window's vertices in real metres, and the edges used by one triangle: the glass's own boundary."""
     import struct
 
     with open(ROOT / path, "rb") as handle:
@@ -868,23 +884,82 @@ def glazing_outline(path, name, scale):
         p = matrix @ Vector((x, y, z))
         points.append(Vector((scale * p.x, -scale * p.z, scale * p.y)))
     if "indices" in primitive:
-        # Weld seams, then keep the edges used by one triangle: the glass's own boundary.
+        # Weld seams first.
         weld = {}
         key = [weld.setdefault(tuple(round(c, 5) for c in p), len(weld)) for p in points]
         where = {key[k]: points[k] for k in range(len(points))}
         flat = [i for (i,) in read(primitive["indices"], 1, {5121: "B", 5123: "H", 5125: "I"})]
-        uses = defaultdict(int)
+        uses, facing = defaultdict(int), defaultdict(Vector)
         for t in range(0, len(flat) - 2, 3):
             a, b, c = key[flat[t]], key[flat[t + 1]], key[flat[t + 2]]
+            out = (where[b] - where[a]).cross(where[c] - where[a])
             for edge in ((a, b), (b, c), (c, a)):
                 uses[tuple(sorted(edge))] += 1
-        boundary = [edge for edge, count in uses.items() if count == 1]
-        if boundary:
-            return [where[v] for v in sorted({v for edge in boundary for v in edge})]
+                facing[edge[0]] += out
+        return points, where, [edge for edge, count in uses.items() if count == 1], facing
+    return points, {}, [], {}
+
+
+def glazing_outline(path, name, scale):
+    """A window's outline from the flight model, in real metres."""
+    points, where, boundary, _ = _glazing(path, name, scale)
+    if boundary:
+        return [where[v] for v in sorted({v for edge in boundary for v in edge})]
     centre = sum(points, Vector()) / len(points)
     reach = sum((p - centre).length for p in points) / len(points)
     # A glazing fan has a few inner vertices; the edge is what remains.
     return [p for p in points if (p - centre).length > 0.72 * reach]
+
+
+def pane_frame(path, name, owner, scale=1.0, across=(0.0095, -0.016), depth=0.016, spacing=0.03):
+    """A padded frame inside a canopy pane, following the edge of its glass, with a rubber lip and screws. `across` runs from beyond the edge to over the glass."""
+    _, where, boundary, facing = _glazing(path, name, scale)
+    ends = defaultdict(list)
+    for a, b in boundary:
+        ends[a].append(b)
+        ends[b].append(a)
+    start = boundary[0][0]
+    loop, last, at = [start], None, start
+    while True:
+        step = next(v for v in ends[at] if v != last)
+        if step == start:
+            break
+        loop.append(step)
+        last, at = at, step
+    edge = [where[v] for v in loop]
+    middle = sum(edge, Vector()) / len(edge)
+    lengths = [(b - a).length for a, b in zip(edge, edge[1:] + edge[:1])]
+    count, index, walked, stations = round(sum(lengths) / spacing), 0, 0.0, []
+    for k in range(count):
+        target = k / count * sum(lengths)
+        while index < len(lengths) - 1 and walked + lengths[index] < target:
+            walked += lengths[index]
+            index += 1
+        t = (target - walked) / max(1e-9, lengths[index])
+        after = (index + 1) % len(edge)
+        stations.append((edge[index].lerp(edge[after], t), facing[loop[index]].normalized().lerp(facing[loop[after]].normalized(), t)))
+    frames = []
+    for k, (point, out) in enumerate(stations):
+        along = (stations[(k + 1) % count][0] - stations[k - 1][0]).normalized()
+        inward = -out.normalized()
+        if inward.dot(middle - point) < 0 and abs(inward.dot((middle - point).normalized())) > 0.05:
+            inward = -inward
+        away = along.cross(inward).normalized()
+        if away.dot(point - middle) < 0:
+            away = -away
+        frames.append((point, along, away, away.cross(along).normalized() * math.copysign(1.0, away.cross(along).dot(inward))))
+    place = lambda f, a, d: f[0] + f[2] * a + f[3] * d
+    still = Matrix.Identity(4)
+    far, near = across
+    # Wound so its faces look into the cabin whichever way round the edge runs.
+    turned = frames[0][1].cross(frames[0][2]).dot(frames[0][3]) > 0
+    band = lambda rows: loft([[place(f, a, d) for f in frames] for a, d in rows], closed=True, reverse=turned)
+    emit("Canopy_frame", "black", band([(far, 0.001), (far, depth - 0.004), (far - 0.004, depth), (near + 0.004, depth), (near, depth - 0.004), (near, 0.004)]), still, owner)
+    emit("Canopy_seal", "rubber", band([(near + 0.001, 0.007), (near - 0.005, 0.005), (near - 0.006, 0.001)]), still, owner)
+    for k in range(0, count, 3):
+        point, along, away, inward = frames[k]
+        turn = Matrix((along.cross(inward), along, inward)).transposed().to_4x4()
+        emit("Canopy_screw", "metal_dark", lathe([(0.0034, -0.001), (0.0034, 0.0007), (0.0024, 0.0012), (0.0, 0.0012)], 8), Matrix.Translation(place(frames[k], (far + near) / 2, depth)) @ turn, owner)
 
 
 def _surface(rows, y, angle, shrink):
@@ -908,7 +983,21 @@ def window_param(rows, outline):
     """An outline in hull coordinates (distance along the hull, angle round it), in order."""
     params = [(p.y, _angle(rows, p)) for p in outline]
     my, ma = sum(q[0] for q in params) / len(params), sum(q[1] for q in params) / len(params)
-    return sorted(params, key=lambda q: math.atan2(q[1] - ma, q[0] - my)), (my, ma)
+    ordered = sorted(params, key=lambda q: math.atan2(q[1] - ma, q[0] - my))
+    # Even spacing in metres along the edge, lightly smoothed, so trim and liner follow a clean curve.
+    points = [Vector(_surface(rows, y, a, 0.0)) for y, a in ordered]
+    lengths = [(b - a).length for a, b in zip(points, points[1:] + points[:1])]
+    count = max(24, round(sum(lengths) / 0.012))
+    even, index, walked = [], 0, 0.0
+    for k in range(count):
+        target = k / count * sum(lengths)
+        while index < len(lengths) - 1 and walked + lengths[index] < target:
+            walked += lengths[index]
+            index += 1
+        even.append(points[index].lerp(points[(index + 1) % len(points)], (target - walked) / max(1e-9, lengths[index])))
+    for _ in range(3):
+        even = [(even[k - 1] + even[k] * 2 + even[(k + 1) % count]) / 4 for k in range(count)]
+    return [(p.y, _angle(rows, p)) for p in even], (my, ma)
 
 
 def _inside(polygon, y, a):
@@ -919,51 +1008,71 @@ def _inside(polygon, y, a):
     return hit
 
 
+def _nearest(polygon, y, a, scale):
+    """The closest point on a window's edge."""
+    point, best, found = Vector((y, a * scale)), math.inf, None
+    for (y0, a0), (y1, a1) in zip(polygon, polygon[1:] + polygon[:1]):
+        p, q = Vector((y0, a0 * scale)), Vector((y1, a1 * scale))
+        t = max(0.0, min(1.0, (point - p).dot(q - p) / max(1e-12, (q - p).length_squared)))
+        near = p.lerp(q, t)
+        if (near - point).length < best:
+            best, found = (near - point).length, near
+    return found.x, found.y / scale
+
+
 def windowed_liner(rows, cut, ys, windows, material="liner", steps=120, shrink=0.012, name="Liner"):
     """A skin following the hull from one side over the top to the other, open at each window."""
-    half, top, bottom, exponent = lerp_rows(rows, ys[0])
-    verts, faces, index = [], [], {}
+    verts, faces, index, spots = [], [], {}, {}
     def angle_limits(y):
         half, top, bottom, exponent = lerp_rows(rows, y)
         ratio = (cut - (top + bottom) / 2) / ((top - bottom) / 2 - shrink)
         start = math.asin(max(-1.0, min(1.0, math.copysign(abs(ratio) ** (exponent / 2), ratio))))
         return start, math.pi - start
 
+    polygons = [window_param(rows, outline)[0] for outline in windows]
+    bounds = [(min(q[0] for q in p), max(q[0] for q in p), min(q[1] for q in p), max(q[1] for q in p)) for p in polygons]
+
+    def spot(i, j):
+        """A grid point and the window it falls inside, if any."""
+        if (i, j) not in spots:
+            low, high = angle_limits(ys[i])
+            y, a = ys[i], low + (high - low) * j / steps
+            spots[(i, j)] = y, a, next((p for p, (y0, y1, a0, a1) in zip(polygons, bounds) if y0 <= y <= y1 and a0 <= a <= a1 and _inside(p, y, a)), None)
+        return spots[(i, j)]
+
     def vertex(i, j):
+        """The grid point on the hull, moved to the window's edge when it falls inside one."""
         if (i, j) not in index:
-            y = ys[i]
-            low, high = angle_limits(y)
+            y, a, window = spot(i, j)
             index[(i, j)] = len(verts)
-            verts.append(_surface(rows, y, low + (high - low) * j / steps, shrink))
+            verts.append(_surface(rows, *(_nearest(window, y, a, lerp_rows(rows, y)[0]) if window else (y, a)), shrink))
         return index[(i, j)]
 
-    polygons = [window_param(rows, outline)[0] for outline in windows]
     for i in range(len(ys) - 1):
         for j in range(steps):
-            # A cell touching a window is left out; the frame covers the stepped edge this leaves.
-            low0, high0 = angle_limits(ys[i])
-            low1, high1 = angle_limits(ys[i + 1])
-            corners = [(ys[i], low0 + (high0 - low0) * (j + u) / steps) for u in (0, 1)] + [(ys[i + 1], low1 + (high1 - low1) * (j + u) / steps) for u in (0, 1)]
-            if any(_inside(polygon, y, a) for polygon in polygons for y, a in corners):
+            if all(spot(*corner)[2] for corner in ((i, j), (i, j + 1), (i + 1, j + 1), (i + 1, j))):
                 continue
             faces.append((vertex(i, j), vertex(i, j + 1), vertex(i + 1, j + 1), vertex(i + 1, j)))
     emit(name, material, (verts, faces, []))
 
 
-def window_frame(rows, outline, seal=0.009, trim=0.034, material="cover"):
-    """A rubber seal and a trim band round a window, covering the stepped edge of the liner."""
-    polygon, (my, ma) = window_param(rows, outline)
+def window_frame(rows, outline, seal=0.009, trim=0.034, material="cover", lap=0.002):
+    """A rubber seal and a trim band round a window, covering the stepped edge of the liner. The seal laps onto the glass."""
+    polygon, _ = window_param(rows, outline)
+    edge = [Vector(_surface(rows, y, a, 0.0)) for y, a in polygon]
 
     def ring(grow, inward):
         points = []
-        for y, a in polygon:
-            dy, da = y - my, (a - ma) * lerp_rows(rows, y)[0]
-            length = max(1e-4, math.hypot(dy, da))
-            point = _surface(rows, y + dy / length * grow, a + da / length * grow / lerp_rows(rows, y)[0], 0.012 + inward)
-            points.append(point)
+        for k, (y, _) in enumerate(polygon):
+            top, bottom = lerp_rows(rows, y)[1:3]
+            # Square to the edge, along the hull and away from the glass, in real metres.
+            along = edge[(k + 1) % len(edge)] - edge[k - 1]
+            away = along.cross(edge[k] - Vector((0.0, y, (top + bottom) / 2))).normalized()
+            moved = edge[k] + away * grow
+            points.append(_surface(rows, moved.y, _angle(rows, moved), 0.012 + inward))
         return points
 
-    emit("Window_seal", "rubber", loft([ring(-0.002, 0.0), ring(seal, 0.008)], closed=True))
+    emit("Window_seal", "rubber", loft([ring(-lap, -0.004), ring(-0.002, 0.0), ring(seal, 0.008)] if lap > 0.002 else [ring(-lap, 0.0), ring(seal, 0.008)], closed=True))
     emit("Window_trim", material, loft([ring(seal, 0.008), ring(trim, 0.004)], closed=True))
 
 
@@ -972,14 +1081,14 @@ def console(surface, inner, outer, back, front, top, floor_z):
     side = -1 if inner < 0 else 1
     uv = surface_uv(surface)
     frame = FRAMES[surface]
-    centre = frame.translation.y
+    across, centre = frame.translation.x, frame.translation.y
     area = ATLAS["surfaces"][surface.split("@")[0]]
     x0, x1 = min(inner, outer), max(inner, outer)
 
     def clipped(x, y):
         return uv(min(area["x1"] - 0.004, max(area["x0"] + 0.004, x)), min(area["y1"] - 0.005, max(area["y0"] + 0.005, y)))
 
-    emit(f"Console_top_{surface}", "atlas", rectangle(x0, back - centre, x1, front - centre, 0.0, clipped, step=0.04), frame)
+    emit(f"Console_top_{surface}", "atlas", rectangle(x0 - across, back - centre, x1 - across, front - centre, 0.0, clipped, step=0.04), frame)
     wall = [(inner, back, floor_z), (inner, front, floor_z), (inner, front, top), (inner, back, top)]
     emit(f"Console_wall_{surface}", "paint_dark", (wall, [(0, 1, 2, 3) if side > 0 else (3, 2, 1, 0)], []))
     emit(f"Console_lip_{surface}", "black", box(min(inner, inner + side * 0.008), back, top - 0.012, max(inner, inner + side * 0.008), front, top + 0.0015, chamfer=0.001))
@@ -995,8 +1104,8 @@ def console(surface, inner, outer, back, front, top, floor_z):
         emit(f"Console_rivet_{surface}", "metal_dark", lathe([(0.0022, -0.0008), (0.0022, 0.0008), (0.0, 0.0012)], 6), fr)
 
 
-def wall_details(rows, sill, back, front, top, count=7):
-    """Formers, stringers and clipped wiring on the walls above the consoles."""
+def wall_details(rows, sill, back, front, top, count=7, pads=False):
+    """Formers, stringers and clipped wiring on the walls above the consoles, with quilted pads between the formers under the sill if asked."""
     for side in (-1, 1):
         spacing = (front - back) / max(1, count)
         wall = lambda y: side * (hull_half(rows, sill, y) - 0.004)
@@ -1008,6 +1117,13 @@ def wall_details(rows, sill, back, front, top, count=7):
                 if z < sill - 0.02:
                     fr = Matrix.Translation((x - side * 0.03, y + 0.009, z)) @ Matrix.Rotation(side * math.pi / 2, 4, "Y") @ Matrix.Rotation(math.pi, 4, "X")
                     emit("Former_rivet", "metal_dark", lathe([(0.0028, -0.001), (0.0028, 0.0008), (0.0, 0.0014)], 6), fr)
+            if not pads:
+                continue
+            ends, low, high = (y + 0.024, min(front, y + spacing) - 0.008), top + 0.2, sill - 0.022
+            rows_z = [low + (high - low) * j / 3 for j in range(4)]
+            for z0, z1 in zip(rows_z, rows_z[1:]):
+                quilt = [[(wall(py) - side * d, py, z) for d, z in ((-0.002, z0), (thick * 0.55, z0 + 0.002), (thick, (z0 + z1) / 2), (thick * 0.55, z1 - 0.002), (-0.002, z1))] for py, thick in ((ends[0], 0.004), (ends[0] + 0.012, 0.012), (sum(ends) / 2, 0.014), (ends[1] - 0.012, 0.012), (ends[1], 0.004))]
+                emit("Wall_pad", "cushion", loft(quilt, reverse=side > 0))
         runs = 12
         emit("Stringer", "paint", loft([[(wall(y), y, top + 0.17), (wall(y) - side * 0.012, y, top + 0.17), (wall(y) - side * 0.012, y, top + 0.186), (wall(y), y, top + 0.186)] for y in [back + (front - back) * j / runs for j in range(runs + 1)]], closed=True))
         for offset, material, radius in ((0.0, "wire", 0.0058), (0.011, "wire_white", 0.0034), (-0.01, "wire", 0.0036)):
@@ -1024,6 +1140,18 @@ def wall_details(rows, sill, back, front, top, count=7):
 def wall_frame(x, y, z, side):
     """Local Z points in off a side wall, local Y up it."""
     return Matrix.Translation((x, y, z)) @ Matrix(((0, 0, -side, 0), (side, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
+
+
+def utility_light(x, y, z, side=1):
+    """A map light clipped to the wall on a swivel, with its coiled cord."""
+    frame = wall_frame(x, y, z, side)
+    emit("Light_clip", "metal_dark", box(-0.016, -0.02, -0.012, 0.016, 0.02, 0.008, chamfer=0.003), frame)
+    emit("Light_post", "metal", lathe([(0.005, 0.006), (0.005, 0.026), (0.0, 0.026)], 10), frame)
+    turn = frame @ Matrix.Translation((0.0, 0.0, 0.034)) @ Matrix.Rotation(math.radians(62), 4, "X")
+    emit("Light_body", "black", lathe([(0.0, -0.034), (0.011, -0.034), (0.0135, -0.03), (0.0135, 0.02), (0.017, 0.024), (0.017, 0.036), (0.0145, 0.036), (0.0145, 0.031)], 18), turn)
+    emit("Light_lens", "red", lathe([(0.0148, 0.032), (0.0, 0.034)], 18), turn)
+    coil = [(-0.012 + 0.006 * math.cos(k * 1.05), -0.016 - k * 0.0011, 0.006 + 0.006 * math.sin(k * 1.05)) for k in range(64)]
+    emit("Light_cord", "wire", tube(coil, 0.0016, 5), frame)
 
 
 def jettison_handle(x, y, z, side=-1):
@@ -1235,14 +1363,13 @@ def hud_unit(w=0.128, h=0.122, centre=0.955, top=1.085, back=5.54, post=5.6, rai
     emit("HUD_lower_rail", "black", box(-w - 0.007, -h - 0.004, -rail_depth, w + 0.007, -h + 0.006, 0.006, chamfer=0.002), rake)
 
 
-def canopy_trim(glass, y, rails, mirrors=(0.0, -0.235, 0.235), exponent=2.4, reach=0.042, depth=0.04):
-    """Seal, fasteners, rail liners and mirrors fixed to the opening canopy. glass rows are (y, half, top, rim)."""
+def canopy_trim(glass, y, rails, mirrors=(0.0, -0.235, 0.235), exponent=2.4, reach=0.042, depth=0.04, shelf=()):
+    """Rail liners, and a padded bow at y, fixed to the opening canopy. glass rows are (y, half, top, rim).
+
+    `shelf` rows (y, inner half) black out a canopy frame that reaches in past the rail liners.
+    """
     owner = node("Canopy_attached", Matrix.Identity(4))
     frame = Matrix.Identity(4)
-
-    def arch(y0, grow=0.0, count=40):
-        half, top, rim = lerp_rows(glass, y0)
-        return [((half + grow) * math.copysign(abs(math.cos(a)) ** (2 / exponent), math.cos(a)), y0, rim + (top - rim + grow) * abs(math.sin(a)) ** (2 / exponent)) for a in (math.pi * k / count for k in range(count + 1))]
 
     # A rail runs dead straight between its stations, as on the flight model.
     def rail_at(py):
@@ -1262,6 +1389,21 @@ def canopy_trim(glass, y, rails, mirrors=(0.0, -0.235, 0.235), exponent=2.4, rea
             py = rails[0] + (rails[-1] - rails[0]) * t
             half, rim = rail_at(py)
             emit("Rail_liner_fastener", "metal_dark", lathe([(0.0034, -0.001), (0.0034, 0.0008), (0.0, 0.0014)], 8), Matrix.Translation((side * (half - 0.0355), py, rim)) @ Matrix.Rotation(side * math.pi / 2, 4, "Y") @ Matrix.Rotation(math.pi, 4, "X"), owner)
+        if shelf:
+            ledge = [[(side * x, station, lerp_rows(glass, station)[2] + dz) for x, dz in ((lerp_rows(glass, station)[0] - 0.03, -0.027), (inner - 0.004, -0.027), (inner - 0.007, -0.02), (inner - 0.007, 0.004), (inner - 0.001, 0.0095), (lerp_rows(glass, station)[0] - 0.03, 0.0095))] for station, inner in shelf]
+            emit("Rail_shelf", "black", loft(ledge, reverse=side < 0), frame, owner)
+    canopy_bow(glass, y, mirrors, exponent, reach, depth)
+
+
+def canopy_bow(glass, y, mirrors=(), exponent=2.4, reach=0.042, depth=0.04):
+    """A padded arch inside the canopy with its fasteners and mirrors."""
+    owner = node("Canopy_attached", Matrix.Identity(4))
+    frame = Matrix.Identity(4)
+
+    def arch(y0, grow=0.0, count=40):
+        half, top, rim = lerp_rows(glass, y0)
+        return [((half + grow) * math.copysign(abs(math.cos(a)) ** (2 / exponent), math.cos(a)), y0, rim + (top - rim + grow) * abs(math.sin(a)) ** (2 / exponent)) for a in (math.pi * k / count for k in range(count + 1))]
+
     outer, inner = arch(y - 0.002, -0.004), arch(y - 0.002, -reach)
     back_outer, back_inner = arch(y - depth, -0.008), arch(y - depth, -reach - 0.004)
     emit("Bow_seal", "rubber", loft([outer, inner, back_inner, back_outer, outer]), frame, owner)
@@ -1368,7 +1510,7 @@ def world_verts(part):
     return [matrix @ v for v in part.verts]
 
 
-FIT_SCENE_Y = {"f15c": 0.0, "peregrine": -2.3 * 0.7, "aurelia": -1.265,
+FIT_SCENE_Y = {"f15c": 0.0, "heron": 0.0, "finch": 0.0, "peregrine": -2.3 * 0.7, "aurelia": -1.265,
                "stormbird": -json.loads((ROOT / "src/aircraft/stormbird/stormbird-geometry.json").read_text())["centerOffsetY"]}
 
 
@@ -1517,7 +1659,8 @@ for k in range(18):
 def bake_ao(meshes):
     blockers_v, blockers_f = [], []
     for part in PARTS:
-        if part.material in ("glass", "hud_glass", "screen"):
+        # Window trim lies almost flat on the liner: its shadow would only show the liner's grid.
+        if part.material in ("glass", "hud_glass", "glass_smoke", "screen") or part.name.startswith("Window_"):
             continue
         offset = len(blockers_v)
         blockers_v += world_verts(part)
@@ -1526,19 +1669,22 @@ def bake_ao(meshes):
     for mesh, matrix in meshes:
         attribute = mesh.color_attributes.new("AO", "FLOAT_COLOR", "POINT")
         normal_matrix = matrix.to_3x3()
-        for vertex, value in zip(mesh.vertices, attribute.data):
-            normal = (normal_matrix @ vertex.normal).normalized()
-            origin = matrix @ vertex.co + normal * 0.0012
+        # Read every normal before writing any colour: a write makes Blender recompute them all.
+        points = [(matrix @ v.co, (normal_matrix @ v.normal).normalized()) for v in mesh.vertices]
+        colors = []
+        for point, normal in points:
+            origin = point + normal * 0.0012
             basis = normal.to_track_quat("Z", "Y").to_matrix()
             open_sky = 0.0
             for sample in HEMISPHERE:
                 _, _, _, distance = tree.ray_cast(origin, basis @ sample, 0.22)
                 open_sky += 1.0 if distance is None else min(1.0, (distance / 0.22) ** 0.7)
             level = 0.18 + 0.82 * (open_sky / len(HEMISPHERE)) ** 1.25
-            value.color = (level, level, level, 1.0)
+            colors += (level, level, level, 1.0)
+        attribute.data.foreach_set("color", colors)
         mesh.color_attributes.active_color = attribute
         if len(mesh.vertices) > 300:
-            print(f"  shade {mesh.name}: {sum(d.color[0] for d in attribute.data) / len(attribute.data):.2f}")
+            print(f"  shade {mesh.name}: {sum(colors[::4]) / len(points):.2f}")
 
 
 # ---- Blender scene and export ----

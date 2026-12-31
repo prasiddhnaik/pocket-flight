@@ -1,4 +1,5 @@
 import * as T from "three";
+import { clearGlass } from "./canopy";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { nearOf } from "./far-model";
 
@@ -152,6 +153,7 @@ export class CockpitInterior<State> {
     if (this.cabin) this.cabin.visible = on;
     if (this.attached) this.attached.visible = on;
     for (const part of this.replaced) part.visible = !on;
+    clearGlass(this.aircraft, on);
     for (const cut of this.carved) cut.geometry.setIndex(on ? cut.open : cut.whole);
   }
   update(state: State, dt: number) {

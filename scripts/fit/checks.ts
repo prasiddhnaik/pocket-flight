@@ -99,7 +99,7 @@ export async function checkPlane(id: FitId, selected = poses) {
   const results = [];
   group.updateMatrixWorld(true);
   const staticSolids = solidTrees(faces(scene).faces.filter((f) => f.part.includes("Static_")));
-  const moving = ["Stick", "Yoke_left", "Throttle_left", "Pedal_left"].map((name) => scene.getObjectByName(name)).filter((n): n is T.Object3D => !!n);
+  const moving = ["Stick", "Yoke_left", "Throttle_left", "Throttle_power", "Pedal_left"].map((name) => scene.getObjectByName(name)).filter((n): n is T.Object3D => !!n);
   const before = moving.map((n) => n.matrixWorld.clone());
   for (const pose of selected) {
     driver.update(state(pose.c), 1);

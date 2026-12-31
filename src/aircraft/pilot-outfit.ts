@@ -410,6 +410,13 @@ export type PilotBody = Pick<Outfit, "figure" | "build" | "tailored" | "suit"> &
 export function seated({ figure, build, tailored, gear, suit }: PilotBody = currentOutfit()) {
   return { figure, tailored, gear, suit, inSeat: true, build: { ...build, seat: (figure === "woman" ? -1.4 : 0) - Math.max(0, build.legs) * 0.7 } };
 }
+/** Metres a slimmer body or lighter kit sits lower and further back than the man in full kit, whom the seats are set for.
+ * Outside views only: from the seat the eyes stay where the controls expect them. */
+export function settled({ figure, tailored, gear, suit }: Outfit = currentOutfit()) {
+  if (figure === "man") return gear.vest ? { down: 0, back: 0 } : gear.harness ? { down: 0.002, back: 0.012 } : { down: 0.005, back: 0.025 };
+  const bomber = suit === "nightflare" && !gear.vest && !gear.harness;
+  return { down: 0.024, back: gear.vest || bomber ? (tailored ? 0.027 : 0.015) : tailored ? 0.057 : 0.038 };
+}
 export function shape(mesh: T.Mesh, { figure, build, tailored, gear, suit, inSeat }: PilotBody = currentOutfit()) {
   if (!mesh.morphTargetInfluences) return;
   const amounts = [figure === "woman" ? 1 : 0, ...builds.map((size) => ("only" in size && size.only !== figure ? 0 : build[size.id])), figure === "woman" && tailored ? 1 : 0];

@@ -108,10 +108,11 @@ export function poseFlightCamera(o: FlightCameraInput) {
     camera.quaternion.copy(quaternion);
     camera.rotateY(orbit.x);
     // Detailed cockpits rest the view a little low so the panel stays in frame.
-    // Ease onto the centre of the Tern's low instrument glass as Z zooms in.
+    // Ease onto the centre of the instruments as Z zooms in.
+    const { lookDown: rest = 0, readDown = rest } = aircraft.cockpit ?? {};
     const lookDown = tern
       ? T.MathUtils.lerp(0.16, Math.atan2(0.183, 0.567), T.MathUtils.smoothstep(82 - camera.fov, 0, 52))
-      : tomcat ? 0.16 : aircraft.cockpit?.lookDown ?? 0;
+      : tomcat ? 0.16 : T.MathUtils.lerp(rest, readDown, T.MathUtils.smoothstep(68 - camera.fov, 0, 38));
     camera.rotateX(-orbit.y - lookDown);
     if (tomcat && !o.reducedMotion) {
       const alpha = p.aerodynamics?.alpha ?? 0;

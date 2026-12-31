@@ -3,7 +3,8 @@ import { rangeLayout, rangeSurface } from "../world/range-island";
 import { runways, terrainHeight } from "../world/terrain";
 import { isProLineKind, ProLineSuite } from "./aurelia/pro-line-displays";
 import { chartRegion, navigationLabel } from "./cockpit-displays";
-import type { CockpitSpec, CockpitState, HudGeometry } from "./cockpit-state";
+import type { CockpitSpec, CockpitState, HudGeometry, PlanView } from "./cockpit-state";
+import { isLightKind, LightSuite } from "./light-avionics";
 
 const DEG = 180 / Math.PI;
 const FEET = 3.28084;
@@ -305,9 +306,12 @@ function paintChart(size: number, chart: ReturnType<typeof chartRegion>) {
 
 const KEYS = ["NAV", "ARM", "FUEL", "ENG", "BIT"];
 // Attitude displays stay smooth; the rest take turns so only one uploads each tick.
-const SMOOTH: readonly CockpitSpec["screens"][number]["kind"][] = ["hud", "flight", "pfd", "esis"];
+const SMOOTH: readonly CockpitSpec["screens"][number]["kind"][] = ["hud", "flight", "pfd", "esis", "light-pfd"];
 
-export function drawMpcd(c: Ctx, size: number, s: CockpitState, chart?: CanvasImageSource, fuelPounds = 13455) {
+/** The right half of the Eagle from above, nose to tail, for the stores page. */
+const EAGLE_PLAN: PlanView = [[0, -118], [22, -44], [134, 30], [134, 62], [38, 40], [56, 110]];
+
+export function drawMpcd(c: Ctx, size: number, s: CockpitState, chart?: CanvasImageSource, fuelPounds = 13455, plan = EAGLE_PLAN) {
   const white = "#eef3ea", amber = "#ffc24a", cyan = "#7fe7ff";
   c.fillStyle = "#04080b";
   c.fillRect(0, 0, size, size);
@@ -327,19 +331,8 @@ export function drawMpcd(c: Ctx, size: number, s: CockpitState, chart?: CanvasIm
     c.strokeStyle = white;
     c.lineWidth = 3;
     const cx = size / 2, cy = size / 2 + 8;
-    // Plan view of the Eagle with its stations.
     c.beginPath();
-    c.moveTo(cx, cy - 118);
-    c.lineTo(cx + 22, cy - 44);
-    c.lineTo(cx + 134, cy + 30);
-    c.lineTo(cx + 134, cy + 62);
-    c.lineTo(cx + 38, cy + 40);
-    c.lineTo(cx + 56, cy + 110);
-    c.lineTo(cx - 56, cy + 110);
-    c.lineTo(cx - 38, cy + 40);
-    c.lineTo(cx - 134, cy + 62);
-    c.lineTo(cx - 134, cy + 30);
-    c.lineTo(cx - 22, cy - 44);
+    for (const [x, y] of [...plan, ...[...plan].reverse().map(([x, y]) => [-x, y] as const)]) c.lineTo(cx + x, cy + y);
     c.closePath();
     c.stroke();
     label(c, `GUN ${s.stores.gun}`, inset, size - inset - 72, 30, cyan);
@@ -537,6 +530,7 @@ export class CockpitAvionics {
   private turn = 0;
   private hudClock = 0;
   private suite: ProLineSuite | null = null;
+  private light: LightSuite | null = null;
   constructor(cabin: T.Object3D, private spec: CockpitSpec) {
     for (const screen of spec.screens) this.surface(cabin, screen);
   }
@@ -588,11 +582,12 @@ export class CockpitAvionics {
     if (surface.kind === "hud") drawHud(c, canvas.width, canvas.height, s, this.spec.hud);
     if (surface.kind === "radar") drawVsd(c, canvas.width, s);
     if (surface.kind === "threat") drawTews(c, canvas.width, s);
-    if (surface.kind === "map") drawMpcd(c, canvas.width, s, this.chart(s), fuel);
+    if (surface.kind === "map") drawMpcd(c, canvas.width, s, this.chart(s), fuel, this.spec.plan);
     if (surface.kind === "readout") drawUfc(c, canvas.width, canvas.height, s, fuel);
     if (surface.kind === "flight") drawFlight(c, canvas.width, canvas.height, s);
     if (surface.kind === "engines") drawEngines(c, canvas.width, canvas.height, s, fuel);
     if (isProLineKind(surface.kind)) (this.suite ??= new ProLineSuite(fuel)).draw(surface.kind, c, canvas.width, canvas.height, s);
+    if (isLightKind(surface.kind)) (this.light ??= new LightSuite(this.spec)).draw(surface.kind, c, canvas.width, canvas.height, s);
     surface.texture.needsUpdate = true;
   }
   /** Master lights from the crew alerting system, on the cockpits that have one. */
@@ -619,6 +614,7 @@ export class CockpitAvionics {
     for (const material of this.materials) material.dispose();
     for (const chart of this.charts.values()) chart.width = 1;
     this.suite?.dispose();
+    this.light?.dispose();
     this.surfaces = [];
     this.charts.clear();
   }

@@ -127,7 +127,11 @@ describe("the exported models", () => {
       for (const screen of spec.screens) expect(names.has(screen.node)).toBe(true);
     });
     test(`${id}: has the controls and lamps the game drives`, () => {
-      for (const name of ["Throttle_left", "Throttle_right", "Pedal_left", "Pedal_right", "Gear_handle", "Lamp_master", "Lamp_fire_left", "Lamp_fire_right", "Lamp_gear_nose", "Lamp_gear_left", "Lamp_gear_right", "Needle_clock_hour", "Needle_clock_minute", "Needle_clock_second"])
+      // One engine and fixed wheels: a single lever and a compass, with no gear handle or fire lights. The Finch has no flaps either.
+      const own = spec.propeller
+        ? ["Throttle_power", ...(spec.propeller.flapKnots ? ["Flap_handle"] : []), "Compass_card", "Lamp_master_warning", "Lamp_oil", "Lamp_generator", "Lamp_fuel_low", "Lamp_stall"]
+        : ["Throttle_left", "Throttle_right", "Gear_handle", "Lamp_fire_left", "Lamp_fire_right", "Lamp_gear_nose", "Lamp_gear_left", "Lamp_gear_right"];
+      for (const name of [...own, "Pedal_left", "Pedal_right", "Lamp_master", "Needle_clock_hour", "Needle_clock_minute", "Needle_clock_second"])
         expect(names.has(name)).toBe(true);
       // The Aurelia's standby instrument is electronic, with no ball to turn.
       if (id !== "aurelia") expect(names.has("Standby_ADI_ball")).toBe(true);
@@ -154,6 +158,17 @@ describe("the exported models", () => {
       for (const name of ["Rear_Stick", "Rear_Throttle_left", "Rear_Screen_MFD_L", "Rear_Standby_ADI_ball"])
         expect(names.has(name)).toBe(true);
     }
+  });
+  test("the Heron repeats the yoke, display and warnings for the right seat", () => {
+    const names = new Set(glbJson("public/assets/cockpits/heron.glb").nodes.map((node) => node.name));
+    for (const name of ["Yoke_left", "Yoke_left_wheel", "Yoke_right", "Yoke_right_wheel", "Copilot_Screen_PFD", "Copilot_Pedal_left", "Copilot_Lamp_master_warning"])
+      expect(names.has(name)).toBe(true);
+  });
+  test("the Finch repeats the stick, throttle and pedals for the right seat, and its canopy frame moves with the glass", () => {
+    const names = new Set(glbJson("public/assets/cockpits/finch.glb").nodes.map((node) => node.name));
+    for (const name of ["Stick", "Copilot_Stick", "Throttle_power", "Copilot_Throttle_power", "Copilot_Pedal_left", "Canopy_attached"])
+      expect(names.has(name)).toBe(true);
+    expect(names.has("Flap_handle")).toBe(false);
   });
   test("the Aurelia has a yoke and right-hand display for each pilot", () => {
     const names = new Set(glbJson("public/assets/cockpits/aurelia.glb").nodes.map((node) => node.name));
@@ -430,6 +445,16 @@ describe("the live screens", () => {
     drawMpcd(arm.context, 512, { ...cruise, stores: { gun: 500, rockets: 7, missiles: 5, locked: false } });
     expect(arm.texts.join(" ")).toContain("500");
     expect(arm.texts).toContain("ARM");
+  });
+  test("each fighter's stores page draws its own shape", () => {
+    const widest = (id: "f15c" | "peregrine" | "stormbird") => {
+      const { context } = recorder(), across: number[] = [];
+      const arm = new Proxy(context, { get: (target, key) => key === "lineTo" ? (x: number) => across.push(x) : Reflect.get(target, key), set: (target, key, value) => Reflect.set(target, key, value) });
+      drawMpcd(arm, 512, { ...cruise, stores: { gun: 500, rockets: 7, missiles: 5, locked: false } }, undefined, undefined, cockpitSpecs[id]!.plan);
+      expect(Math.min(...across) + Math.max(...across)).toBe(512);
+      return Math.max(...across) - 256;
+    };
+    expect([widest("f15c"), widest("stormbird"), widest("peregrine")]).toEqual([134, 90, 79]);
   });
   test("the flight display shows speed, altitude and heading", () => {
     const { context, texts } = recorder();

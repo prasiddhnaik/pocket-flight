@@ -3,6 +3,7 @@ import { CockpitAvionics } from "./cockpit-avionics";
 import type { DisplayTelemetry } from "./cockpit-displays";
 import { counterRolls, dialAngle } from "./cockpit-instruments";
 import type { CockpitCarve, InteriorDriver } from "./cockpit-interior";
+import { propellerReadings, type PropellerSpec } from "./propeller-engine";
 
 export type CockpitContact = { x: number; z: number; y: number; air: boolean };
 export type CockpitStores = { gun: number; rockets: number; missiles: number; locked: boolean };
@@ -28,14 +29,18 @@ export type CockpitState = DisplayTelemetry & {
   /** Velocity over the ground in the aircraft's own axes: right, up and aft, in metres a second. */
   bodyVelocity?: { x: number; y: number; z: number };
 };
-export type ScreenKind = "hud" | "radar" | "threat" | "map" | "readout" | "flight" | "engines" | "pfd" | "mfd-nav" | "mfd-systems" | "esis" | "cdu";
+export type ScreenKind = "hud" | "radar" | "threat" | "map" | "readout" | "flight" | "engines" | "pfd" | "mfd-nav" | "mfd-systems" | "esis" | "cdu" | "light-pfd" | "light-mfd";
 export type HudGeometry = { distance: number; height: number; eyeAbove: number };
+/** The right half of an aircraft seen from above, from nose to tail in display pixels about its middle. */
+export type PlanView = readonly (readonly [x: number, y: number])[];
 export type CockpitSpec = {
   url: string;
   /** Pilot's eye relative to the aircraft group, in metres. */
   eye: readonly [number, number, number];
   /** Radians the resting view tips down so the panel stays in frame. */
   lookDown: number;
+  /** Radians down to the instruments, where zooming in settles. Defaults to lookDown. */
+  readDown?: number;
   replaces: readonly string[];
   carve?: CockpitCarve;
   gauges: { scales: Record<string, readonly (readonly number[])[]>; gauges: Record<string, string> };
@@ -44,6 +49,10 @@ export type CockpitSpec = {
   stick: { pitch: number; roll: number };
   screens: readonly { node: string; kind: ScreenKind; width: number; height: number }[];
   hud?: HudGeometry;
+  /** The stores page's drawing of the aircraft; the F-15C's if left out. */
+  plan?: PlanView;
+  /** A single propeller engine, in place of the jets' pair. */
+  propeller?: PropellerSpec;
   /** Colour of the panel lighting at night. */
   panelLight: string;
 };
@@ -53,7 +62,7 @@ const FEET = 3.28084;
 const MILITARY = 0.85;
 
 /** Values each dial reads, in the units printed on its face. */
-export function gaugeValues(s: CockpitState, fuelPounds: number): Record<string, number> {
+export function gaugeValues(s: CockpitState, fuelPounds: number, propeller?: PropellerSpec): Record<string, number> {
   const out = s.engineOut;
   const dry = Math.min(1, s.power / MILITARY);
   const rpm = out ? Math.min(18, s.speed * 0.08) : 65 + dry * 35 + Math.max(0, s.power - MILITARY) * 20;
@@ -87,11 +96,14 @@ export function gaugeValues(s: CockpitState, fuelPounds: number): Record<string,
     fuel: (s.fuel ?? 0) * fuelPounds,
     cabin: Math.min(feet, 8000),
     oxygen: 8.4,
+    flaps: s.flaps * 100,
+    ...(propeller && propellerReadings(s, propeller)),
   };
 }
 
 const PANEL_OUT = new T.Vector3(0, 1, 0);
 const PANEL_ACROSS = new T.Vector3(1, 0, 0);
+const UP = new T.Vector3(0, 1, 0);
 const AFT_AXIS = new T.Vector3(0, 0, -1);
 const delta = new T.Quaternion();
 const second = new T.Quaternion();
@@ -125,7 +137,7 @@ export function cockpitDriver(spec: CockpitSpec, options: { screens?: boolean } 
     bind(cabin) {
       cabin.traverse((node) => {
         const base = REPEATS.reduce((name, prefix) => (prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name), node.name);
-        if (/^(Needle_|ADI_|Standby_ADI|HSI_|Stick$|Throttle_|Pedal_|Yoke_|Gear_handle$|Drum_)/.test(base)) {
+        if (/^(Needle_|ADI_|Standby_ADI|HSI_|Stick$|Throttle_|Pedal_|Yoke_|Gear_handle$|Flap_handle$|Compass_card$|Drum_)/.test(base)) {
           moving.set(base, [...(moving.get(base) ?? []), { node, rest: node.quaternion.clone(), place: node.position.clone() }]);
         }
         if (!(node instanceof T.Mesh)) return;
@@ -143,10 +155,11 @@ export function cockpitDriver(spec: CockpitSpec, options: { screens?: boolean } 
         }
         const owner = REPEATS.reduce((name, prefix) => (prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name), node.parent?.name ?? "");
         if (owner.startsWith("Lamp_") && /lamp|atlas/.test(material.name)) {
-          const colour = /red/.test(material.name) ? "red" : /green/.test(material.name) ? "green" : "amber";
+          const colour = /red/.test(material.name) || owner.endsWith("_warning") ? "red" : /green/.test(material.name) ? "green" : "amber";
           const own = material.clone();
           own.emissive = new T.Color(LAMPS[colour]);
-          own.emissiveMap = null;
+          // A printed key glows through its own lettering; a plain lens has no map and glows all over.
+          own.emissiveMap = own.map;
           own.emissiveIntensity = 0;
           node.material = own;
           lamps.set(owner, [...(lamps.get(owner) ?? []), own]);
@@ -155,7 +168,7 @@ export function cockpitDriver(spec: CockpitSpec, options: { screens?: boolean } 
       if (options.screens !== false) avionics = new CockpitAvionics(cabin, spec);
     },
     update(s, dt) {
-      const values = gaugeValues(s, spec.fuelPounds);
+      const values = gaugeValues(s, spec.fuelPounds, spec.propeller);
       const rate = 1 - Math.exp(-9 * dt);
       for (const [id, scale] of Object.entries(spec.gauges.gauges)) {
         // The altimeter pointer winds freely, one turn every thousand feet.
@@ -203,14 +216,21 @@ export function cockpitDriver(spec: CockpitSpec, options: { screens?: boolean } 
         each(name, (part) => {
           part.node.position.z = part.place.z - sign * s.stick.yaw * PEDAL_TRAVEL;
         });
-      for (const name of ["Throttle_left", "Throttle_right"])
+      for (const name of ["Throttle_left", "Throttle_right", "Throttle_power"])
         each(name, (part) => {
           part.node.position.z = part.place.z - (spec.throttle.idle + s.power * spec.throttle.travel);
         });
       turn("Gear_handle", PANEL_ACROSS, T.MathUtils.lerp(-0.42, 0.42, s.gear));
+      turn("Flap_handle", PANEL_ACROSS, T.MathUtils.lerp(-0.42, 0.42, s.flaps));
+      turn("Compass_card", UP, s.heading);
       const alerts = avionics?.alerts();
-      light("Lamp_master", alerts ? alerts.caution : s.stall || s.engineOut || (s.fuel ?? 1) < 0.1);
-      light("Lamp_master_warning", alerts?.warning ?? false);
+      const lowFuel = (s.fuel ?? 1) < 0.1;
+      light("Lamp_master", alerts ? alerts.caution : s.stall || s.engineOut || lowFuel);
+      light("Lamp_master_warning", alerts ? alerts.warning : s.stall || s.engineOut);
+      light("Lamp_oil", s.engineOut);
+      light("Lamp_generator", s.engineOut);
+      light("Lamp_fuel_low", lowFuel);
+      light("Lamp_stall", s.stall);
       light("Lamp_fire_left", s.engineOut);
       light("Lamp_fire_right", s.engineOut);
       for (const name of ["Lamp_gear_nose", "Lamp_gear_left", "Lamp_gear_right"]) light(name, s.gear > 0.995);

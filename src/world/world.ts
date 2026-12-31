@@ -827,6 +827,8 @@ export function makeWorld(
     obstacles,
     get collisionObstacles() { return collisionObstacles; },
     sun,
+    /** Metres of ground one shadow-map texel covers. */
+    get shadowTexel() { return (2 * SHADOW_REACH) / sun.shadow.mapSize.x; },
     ready,
     updateCarrier(focus: T.Vector3, motion?: DeckMotion, wire?: WirePose) {
       environment?.updateCarrier(focus, lastTime, motion, wire);

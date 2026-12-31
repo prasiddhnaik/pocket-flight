@@ -9,6 +9,7 @@ import type { AircraftId, AircraftModel } from "../aircraft/aircraft";
 import type { FinchVariant } from "../aircraft/finch/attack";
 import { initialJetInput } from "../aircraft/jet-effects";
 import { makeAircraft } from "../aircraft/aircraft";
+import { batchAircraft, trimShadowCasters } from "../aircraft/draw-batches";
 import { FlightPhysics } from "./physics";
 import { setupEngineOut } from "./engine-out";
 import { setupRunwayApproach } from "./runway-approach";
@@ -168,7 +169,8 @@ export class PocketFlight {
     this.camera.position.set(-740, 480, 1100);
     this.camera.lookAt(-20, 50, -120);
     this.frame = requestAnimationFrame(this.tick);
-    void Promise.all([this.aircraft.ready, this.world.ready]).then(
+    const first = this.aircraft;
+    void Promise.all([first.ready.then(() => this.lightenAircraft(first)), this.world.ready]).then(
       () => this.warmShaders(),
       () => {},
     );
@@ -343,6 +345,7 @@ export class PocketFlight {
       next.dispose();
       return;
     }
+    this.lightenAircraft(next);
     this.scene.remove(this.aircraft.group);
     this.aircraft.dispose();
     this.aircraft = next;
@@ -350,6 +353,11 @@ export class PocketFlight {
     this.physics.aircraftId = id;
     this.audio.voice = engineVoice(id);
     this.warmShaders();
+  }
+  /** Cuts draws that cannot be seen; the model's parts, poses and collisions stay as authored. */
+  private lightenAircraft(aircraft: AircraftModel) {
+    trimShadowCasters(aircraft.group, this.world.shadowTexel);
+    batchAircraft(aircraft);
   }
   // Programs otherwise compile on first draw: takeoff dust, flames, rings and
   // dusk would each stall a frame. Compile hidden objects and night lighting

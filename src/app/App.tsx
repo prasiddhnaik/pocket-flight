@@ -389,7 +389,7 @@ export default function App() {
         });
       };
       game.current = instance;
-      Promise.all([instance.aircraft.ready, instance.world.ready])
+      Promise.all([instance.aircraft.ready, instance.world.ready, instance.menuReady])
         .then(() => {
           if (game.current === instance) setReady(true);
         })

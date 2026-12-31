@@ -40,6 +40,7 @@ import { GUN_FULL_SPEED } from "../aircraft/f15c/gun-spool";
 import type { CameraMode, GameMode, ReplayFrame } from "./game-types";
 import { GameInput, readControls } from "./game-input";
 import { poseFlightCamera, poseMenuCamera } from "./game-camera";
+import type { MenuScene } from "./menu-scene";
 import { MissionRings, passedRing } from "./mission-rings";
 import { DebrisField } from "./debris";
 import { applyReplayVisuals, captureReplayFrame, poseReplay } from "./game-replay";
@@ -117,6 +118,9 @@ export class PocketFlight {
   private vfxViewport = new T.Vector2();
   private result: FlightResult | null = null;
   private disposed = false;
+  private menuScene: MenuScene | null = null;
+  /** Settles once the menu's own background can draw, or has failed and left the island view in place. */
+  readonly menuReady: Promise<void>;
   private farParts: FarParts | null = null;
   private farPilot: FarModel | null = null;
   private reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -174,6 +178,15 @@ export class PocketFlight {
     this.camera.position.set(-740, 480, 1100);
     this.camera.lookAt(-20, 50, -120);
     this.frame = requestAnimationFrame(this.tick);
+    this.menuReady = import("./menu-scene")
+      .then((module) => module.loadMenuScene())
+      .then(
+        (scene) => {
+          if (this.disposed) scene.dispose();
+          else this.menuScene = scene;
+        },
+        (error: unknown) => console.warn("The menu background is unavailable", error),
+      );
     const first = this.aircraft;
     void Promise.all([first.ready.then(() => this.lightenAircraft(first)), this.world.ready]).then(
       () => this.warmShaders(),
@@ -352,7 +365,7 @@ export class PocketFlight {
       return;
     }
     this.lightenAircraft(next);
-    this.scene.remove(this.aircraft.group);
+    this.aircraft.group.removeFromParent();
     this.farParts?.dispose();
     this.farParts = null;
     this.aircraft.dispose();
@@ -377,16 +390,24 @@ export class PocketFlight {
       }, skipped);
   }
   /** Simplifies whatever is too far away to show the difference. */
-  private updateDetail() {
+  private updateDetail(camera = this.camera) {
     const pixels = this.renderer.domElement.height;
-    this.farParts?.update(this.camera, pixels);
-    if (this.farPilot) this.aircraft.pilot?.setDetail(this.farPilot, this.camera, pixels);
+    this.farParts?.update(camera, pixels);
+    if (this.farPilot) this.aircraft.pilot?.setDetail(this.farPilot, camera, pixels);
+  }
+  /** The menu keeps the aircraft in a scene of its own; every other mode needs it back in the world. */
+  private leaveMenuScene() {
+    if (this.aircraft.group.parent === this.scene) return;
+    this.scene.add(this.aircraft.group);
+    this.menuScene?.rest();
   }
   // Programs otherwise compile on first draw: takeoff dust, flames, rings and
   // dusk would each stall a frame. Compile hidden objects and night lighting
   // up front, in parallel where the browser supports it.
   private warmShaders() {
     if (this.disposed) return;
+    // Compile the aircraft for the flight's lighting too; the next menu frame takes it back.
+    this.scene.add(this.aircraft.group);
     const hidden: T.Object3D[] = [];
     this.scene.traverse((object) => {
       if (!object.visible && !(object instanceof T.Light)) {
@@ -478,6 +499,7 @@ export class PocketFlight {
       this.onToast("Select the F-14A for carrier landing practice.");
       return;
     }
+    this.leaveMenuScene();
     this.combat.stop();
     this.archiveQuietly();
     this.recordingId = crypto.randomUUID();
@@ -1134,8 +1156,9 @@ export class PocketFlight {
         }
       }
     } else this.accumulator = 0;
+    const menuScene = this.mode === "menu" ? this.menuScene : null;
     if (this.mode === "playing" || this.mode === "menu") {
-      this.world.update(this.time, this.night, this.mode === "playing" ? this.physics.wind : undefined);
+      if (!menuScene) this.world.update(this.time, this.night, this.mode === "playing" ? this.physics.wind : undefined);
       this.animateAircraft(dt);
       if (this.mode === "playing") {
         this.recordReplay();
@@ -1167,9 +1190,14 @@ export class PocketFlight {
       const flight = this.mode !== "menu" ? this.physics : undefined;
       this.world.updateCarrier(position, flight?.deckMotion, flight?.recovery.cable(position, quaternion));
     }
-    this.world.focusSun(this.aircraft.group.position);
-    this.updateDetail();
-    this.renderer.render(this.scene, this.camera);
+    if (menuScene) {
+      this.updateDetail(menuScene.camera);
+      menuScene.render(this.renderer, this.aircraft, { time: this.time, night: this.night });
+    } else {
+      this.world.focusSun(this.aircraft.group.position);
+      this.updateDetail();
+      this.renderer.render(this.scene, this.camera);
+    }
     this.replayVideo.draw(this.renderer.domElement);
     if (this.mode === "replay" && this.replayEnded) {
       this.replayVideo.finish();
@@ -1285,6 +1313,7 @@ export class PocketFlight {
     window.removeEventListener("resize", this.resize);
     this.input.dispose();
     this.farParts?.dispose();
+    this.menuScene?.dispose();
     this.aircraft.dispose();
     this.vfx.dispose();
     this.cannon.dispose();

@@ -1,15 +1,15 @@
 import * as T from "three";
 import type { AircraftId } from "./aircraft";
 import { aircraftSky } from "./aircraft-finish";
+import { missileModel, missileSize, type MissileId } from "./weapons/missiles";
 
 // Visual loadouts and small exterior details (nav-light glows, blade antennas,
 // pitot probes) for the fighters and the Finch A-2. Everything is hung from the measured skin
 // with rays, so it follows the saved airframes. Visual only: the flight
 // models' mass budgets still have no stores fitted.
 
-const body = new T.MeshPhysicalMaterial({ name: "Store • missile body", color: "#c9ccc8", roughness: 0.38, metalness: 0.15, clearcoat: 0.5, clearcoatRoughness: 0.2 });
+const body = new T.MeshPhysicalMaterial({ name: "Store • fins", color: "#c9ccc8", roughness: 0.38, metalness: 0.15, clearcoat: 0.5, clearcoatRoughness: 0.2 });
 const dark = new T.MeshStandardMaterial({ name: "Store • seeker and bands", color: "#2a2f31", roughness: 0.3, metalness: 0.4 });
-const band = new T.MeshStandardMaterial({ name: "Store • warhead band", color: "#b8902c", roughness: 0.5 });
 const pylonPaint = new T.MeshPhysicalMaterial({ name: "Store • pylon gray", color: "#5d6569", roughness: 0.45, metalness: 0.3, clearcoat: 0.25 });
 const probeMetal = new T.MeshStandardMaterial({ name: "Store • probe metal", color: "#9aa0a3", roughness: 0.3, metalness: 0.9 });
 const ordnance = new T.MeshPhysicalMaterial({ name: "Store • ordnance olive", color: "#4b5240", roughness: 0.62, metalness: 0.1, clearcoat: 0.15, clearcoatRoughness: 0.5 });
@@ -26,8 +26,10 @@ export type StoreLayout = {
   pylons: { x: number; z: number; load: StoreLoad | null; side?: -1 | 1; id?: string }[];
   /** Pylon chord and drop below the lowest skin point; fighters by default. */
   pylon?: { length: number; drop: number };
-  /** Wingtip launch rails carrying an AIM-9. */
+  /** Wingtip launch rails. */
   tipRails: boolean;
+  /** What the tip rails carry; Rime II by default. */
+  tipLoad?: MissileId;
   /** Set false when the airframe already has its own wingtip lights. */
   tipLights?: boolean;
   fuselage: { x: number; z: number }[];
@@ -70,6 +72,7 @@ const layouts: Partial<Record<AircraftId, StoreLayout>> = {
     floor: 0.25,
     pylons: [{ x: 3.6, z: 1.9, load: "aim120" }],
     tipRails: true,
+    tipLoad: "jolt",
     fuselage: [],
     blades: [{ z: 0.6, size: 0.3 }],
     pitots: [],
@@ -104,29 +107,14 @@ function fins(radius: number, z: number, span: number, root: number, tip: number
   return group;
 }
 
-function aim9() {
+/** Placed by its nose, as the stations are. */
+function missile(id: MissileId) {
   const g = new T.Group();
-  const r = 0.0635,
-    L = 2.87;
-  g.add(lathe([[0, 0], [0.04, 0.025], [0.058, 0.07], [r, 0.12], [r, L - 0.04], [0.05, L]], body));
-  const dome = new T.Mesh(new T.SphereGeometry(0.045, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), dark);
-  dome.rotation.x = -Math.PI / 2;
-  dome.position.z = 0.03;
-  g.add(dome);
-  g.add(lathe([[r + 0.002, 0.55], [r + 0.002, 0.62]], band));
-  g.add(fins(r, 0.3, 0.12, 0.2, 0.06, 0.1));
-  g.add(fins(r, L - 0.42, 0.22, 0.38, 0.16, 0.2));
-  return g;
-}
-
-function aim120() {
-  const g = new T.Group();
-  const r = 0.089,
-    L = 3.65;
-  g.add(lathe([[0, 0], [0.05, 0.08], [0.08, 0.24], [r, 0.38], [r, L - 0.03], [0.07, L]], body));
-  g.add(lathe([[r + 0.002, 0.7], [r + 0.002, 0.78]], band));
-  g.add(fins(r, 1.55, 0.14, 0.42, 0.1, 0.26));
-  g.add(fins(r, L - 0.42, 0.2, 0.4, 0.14, 0.22));
+  const art = missileModel(id);
+  art.position.z = missileSize[id].length / 2;
+  g.add(art);
+  g.userData.weaponStore = true;
+  g.userData.storeLoad = id;
   return g;
 }
 
@@ -261,7 +249,7 @@ const BURY = 0.025; // every joint overlaps its mount by at least this much
 
 export function addAircraftStores(root: T.Object3D, id: AircraftId, layout = layouts[id]) {
   if (!layout) return null;
-  for (const m of [body, dark, band, pylonPaint, probeMetal, ordnance, fuze, podPaint]) m.envMap = aircraftSky();
+  for (const m of [body, dark, pylonPaint, probeMetal, ordnance, fuze, podPaint]) m.envMap = aircraftSky();
   root.updateMatrixWorld(true);
   const solids: T.Mesh[] = [];
   const airframe = root.getObjectByName(layout.airframe);
@@ -327,37 +315,34 @@ export function addAircraftStores(root: T.Object3D, id: AircraftId, layout = lay
         // Stores ride slightly forward of the pylon, top overlapping its keel.
         store.position.set(x, bottom - spec.radius + BURY, p.z - spec.length * 0.55);
       } else if (p.load === "aim9-pair") {
-        // Cross beam under the pylon carries a rail and AIM-9 on each side.
+        // Cross beam under the pylon carries a rail and a Rime II on each side.
         const beam = add(new T.Mesh(new T.BoxGeometry(0.44, 0.06, 1.8), pylonPaint), pylon);
         beam.position.set(x, bottom - 0.03 + BURY, p.z + 0.1);
         for (const s of [-1, 1]) {
           const launcher = add(rail(2.0), beam);
           launcher.position.set(x + s * 0.17, beam.position.y - 0.03 - 0.035 + BURY, p.z + 0.1);
-          const missile = add(aim9(), launcher);
-          missile.userData.weaponStore = true;
-          missile.position.set(launcher.position.x, launcher.position.y - 0.035 - 0.0635 + BURY, p.z - 1.3);
+          const round = add(missile("rime-2"), launcher);
+          round.position.set(launcher.position.x, launcher.position.y - 0.035 - missileSize["rime-2"].radius + BURY, p.z - 1.3);
         }
       } else if (p.load === "aim120") {
         const launcher = add(rail(1.9), pylon);
         launcher.position.set(x, bottom - 0.035 + BURY, p.z);
-        const missile = add(aim120(), launcher);
-        missile.userData.weaponStore = true;
-        missile.position.set(x, launcher.position.y - 0.035 - 0.089 + BURY, p.z - 1.8);
+        const round = add(missile("halcyon"), launcher);
+        round.position.set(x, launcher.position.y - 0.035 - missileSize.halcyon.radius + BURY, p.z - 1.8);
       }
     }
     for (const f of layout.fuselage) {
       const x = side * f.x;
       const skin = below(x, f.z + 0.4, f.z + 3.2);
       if (!skin) continue;
-      const missile = add(aim120(), "under-skin", { x, z0: f.z + 0.4, z1: f.z + 3.2 });
-      missile.userData.weaponStore = true;
-      missile.rotation.z = side * (Math.PI / 4);
-      missile.position.set(x, skin.low - 0.12, f.z);
+      const round = add(missile("halcyon"), "under-skin", { x, z0: f.z + 0.4, z1: f.z + 3.2 });
+      round.rotation.z = side * (Math.PI / 4);
+      round.position.set(x, skin.low - 0.12, f.z);
       // Launcher adapter from the missile's back up into the highest skin.
       const adapter = add(strut(0.09, 2.6, skin.low - 0.12 + 0.06, skin.high), "under-skin", { x, z0: f.z + 0.5, z1: f.z + 3.1 });
       adapter.position.x = x;
       adapter.position.z = f.z + 1.8;
-      missile.userData.mount = adapter;
+      round.userData.mount = adapter;
     }
     // Wingtip: the outermost vertices of this side's wing meshes.
     const tipPoints: T.Vector3[] = [];
@@ -396,9 +381,11 @@ export function addAircraftStores(root: T.Object3D, id: AircraftId, layout = lay
       if (layout.tipRails && back - front > 0.6) {
         const launcher = add(rail(back - front), "side-skin", { y, z0: front, z1: back });
         launcher.position.set(x + side * (0.035 - BURY), y, (front + back) / 2);
-        const missile = add(aim9(), launcher);
-          missile.userData.weaponStore = true;
-        missile.position.set(launcher.position.x + side * (0.035 + 0.0635 - BURY), y, (front + back) / 2 - 1.5);
+        const load = layout.tipLoad ?? "rime-2";
+        const round = add(missile(load), launcher);
+        // Rolled so its hangers face the rail.
+        round.rotation.z = side * (Math.PI / 2);
+        round.position.set(launcher.position.x + side * (0.035 + missileSize[load].radius - BURY), y, (front + back) / 2 - 1.5);
       }
     }
     for (const p of layout.pitots) {
@@ -428,12 +415,16 @@ export function addAircraftStores(root: T.Object3D, id: AircraftId, layout = lay
       const heavy = station.name.startsWith("Store_aim120");
       const mount = root.getObjectByName(station.userData.mount);
       if (!mount) continue;
-      const missile = add(heavy ? aim120() : aim9(), mount);
-      missile.userData.weaponStore = true;
+      // The two rear body stations carry the experimental round.
+      const round = add(missile(!heavy ? "rime-2" : station.name.endsWith("_aft") ? "jolt" : "halcyon"), mount);
       const at = station.getWorldPosition(new T.Vector3()).applyMatrix4(toLocal);
-      missile.position.copy(at);
+      round.position.copy(at);
       // Body missiles sit rolled 45 degrees so their fins clear the housing.
-      if (heavy) missile.rotation.z = Math.sign(at.x) * (Math.PI / 4);
+      // Rail missiles roll by quarter turns until their hangers face the rail.
+      const rail = new T.Box3().setFromObject(mount).getCenter(new T.Vector3()).applyMatrix4(toLocal);
+      round.rotation.z = heavy
+        ? Math.sign(at.x) * (Math.PI / 4)
+        : Math.round(Math.atan2(at.x - rail.x, rail.y - at.y) / (Math.PI / 2)) * (Math.PI / 2);
     }
   }
   const tankStation = layout.tank;

@@ -3,10 +3,27 @@ import { interceptorModel } from "./interceptor-model";
 import { rangeTargetModel } from "../../world/range-scenery";
 import { Explosions, type BlastSurface } from "./explosions";
 import { stores } from "./loadout";
+import { Streak } from "./streak";
+import { missileModel, missileSize, type MissileId } from "../../aircraft/weapons/missiles";
 import type { CombatImpact, CombatSimulation, CombatTarget } from "./simulation";
 
 export type Blast = { point: T.Vector3; surface: BlastSurface; size: number };
 type TargetVisual = { target: CombatTarget; live: T.Object3D; wreck: T.Object3D | null };
+
+function plume(near: string, far: string) {
+  const profile = [[0.7, 0], [0.95, 0.06], [1, 0.16], [0.86, 0.36], [0.6, 0.62], [0.3, 0.84], [0.02, 1]];
+  const geometry = new T.LatheGeometry(profile.map(([r, z]) => new T.Vector2(r, z)), 16).rotateX(Math.PI / 2);
+  const at = geometry.getAttribute("position"), colors: number[] = [];
+  const hot = new T.Color(near), cool = new T.Color(far), c = new T.Color();
+  for (let i = 0; i < at.count; i++) {
+    const z = at.getZ(i);
+    colors.push(...c.lerpColors(hot, cool, Math.min(1, z * 1.8)).multiplyScalar(0.62 * (1 - z) ** 2.2).toArray());
+  }
+  geometry.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  return geometry;
+}
+const missileOf = (store: string | undefined): MissileId =>
+  store === "rime-2" || store === "halcyon" || store === "jolt" ? store : "rime";
 
 /** Separate rocket/missile bodies: cannon projectiles retain their original visuals. */
 export class CombatVisuals {
@@ -49,7 +66,27 @@ export class CombatVisuals {
     color: "#ff8b22",
     toneMapped: false,
   });
+  private streakPaint = new T.MeshBasicMaterial({
+    opacity: 0.32,
+    vertexColors: true,
+    toneMapped: false,
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+    side: T.DoubleSide,
+  });
   private flameGeometry = new T.ConeGeometry(0.2, 2, 8);
+  // Hollow, additive plume with its mouth at the origin; brightest at the nozzle.
+  private plumeGeometry = plume("#ffb866", "#e8480c");
+  private driveGeometry = plume("#ffe2bd", "#d8662a");
+  private streaks = new Map<number, Streak>();
+  private plumePaint = new T.MeshBasicMaterial({
+    vertexColors: true,
+    toneMapped: false,
+    transparent: true,
+    blending: T.AdditiveBlending,
+    depthWrite: false,
+  });
   private rounds = new Map<number, T.Group>();
   private hidden: { node: T.Object3D; visible: boolean }[] = [];
 
@@ -103,7 +140,18 @@ export class CombatVisuals {
           pod.rotation.x = Math.PI / 2;
           group.add(pod);
         }
-      } else group.add(this.weapon(false));
+      } else {
+        // The modelled round already hangs in the right place: copy it there.
+        const source = this.hidden[Number(/^station-(\d+)$/.exec(station.hardpoint.id)?.[1]) - 1]?.node;
+        if (source && source.userData.storeLoad === station.store) {
+          const copy = source.clone();
+          copy.visible = true;
+          aircraft.matrixWorld.clone().invert().multiply(source.matrixWorld).decompose(copy.position, copy.quaternion, copy.scale);
+          copy.position.sub(group.position);
+          copy.userData = {};
+          group.add(copy);
+        } else group.add(missileModel(missileOf(station.store)));
+      }
       this.mounted.add(group);
       return group;
     });
@@ -154,7 +202,29 @@ export class CombatVisuals {
     if (hit) return hit.kind === "air" ? "air" : "ground";
     return this.water(impact.point.x, impact.point.z) ? "water" : "ground";
   }
-  private weapon(powered: boolean) {
+  private missile(store: string | undefined) {
+    const id = missileOf(store);
+    const group = missileModel(id);
+    const { length, radius } = missileSize[id];
+    const flame = new T.Group();
+    flame.name = "Plume";
+    flame.position.z = length / 2 - 0.03;
+    // Layers add up to a bright core in a soft sheath. Halcyon's ramjet burns thinner.
+    for (const [width, reach] of id === "jolt" ? [[1.3, 1.2], [0.8, 2.4], [0.45, 3.6]] : id === "halcyon" ? [[0.95, 1.1], [0.7, 1.7], [0.45, 2.3], [0.25, 1.5]] : [[1.5, 1.7], [1.1, 1.4], [0.75, 1.1], [0.42, 0.8]]) {
+      const layer = new T.Mesh(id === "jolt" ? this.driveGeometry : this.plumeGeometry, this.plumePaint);
+      layer.scale.set(radius * width, radius * width, reach);
+      flame.add(layer);
+    }
+    if (id === "jolt") {
+      const puff = new T.Mesh(this.driveGeometry, this.plumePaint);
+      puff.name = "SidePuff";
+      puff.position.z = 1.09 - length / 2;
+      group.add(puff);
+    }
+    group.add(flame);
+    return group;
+  }
+  private weapon() {
     const group = new T.Group();
     const body = new T.Mesh(this.body, this.paint);
     body.rotation.x = Math.PI / 2;
@@ -168,12 +238,10 @@ export class CombatVisuals {
       fins.rotation.z = roll;
       group.add(fins);
     }
-    if (powered) {
-      const flame = new T.Mesh(this.flameGeometry, this.flamePaint);
-      flame.rotation.x = -Math.PI / 2;
-      flame.position.z = 1.7;
-      group.add(flame);
-    }
+    const flame = new T.Mesh(this.flameGeometry, this.flamePaint);
+    flame.rotation.x = -Math.PI / 2;
+    flame.position.z = 1.7;
+    group.add(flame);
     return group;
   }
   /** @param viewScale pixels per metre at one metre from the camera. */
@@ -223,12 +291,34 @@ export class CombatVisuals {
         if (trailing) this.explosions.flare(round.position);
         continue;
       }
-      if (trailing) this.explosions.trail(round.position, round.kind === "missile");
+      if (round.store === "jolt") {
+        let streak = this.streaks.get(round.id);
+        if (!streak) {
+          this.streaks.set(round.id, (streak = new Streak(this.streakPaint)));
+          this.group.add(streak.mesh);
+        }
+        if (!round.coasting) streak.add(round.position.clone().addScaledVector(
+          round.velocity.clone().normalize(), -missileSize.jolt.length / 2,
+        ));
+      } else if (trailing && !round.coasting) this.explosions.trail(round.position, round.kind === "missile");
       let mesh = this.rounds.get(round.id);
       if (!mesh) {
-        mesh = this.weapon(true);
+        mesh = round.kind === "missile" ? this.missile(round.store) : this.weapon();
         this.rounds.set(round.id, mesh);
         this.group.add(mesh);
+      }
+      const flame = mesh.getObjectByName("Plume");
+      if (flame) {
+        flame.visible = !round.coasting;
+        if (round.store === "jolt") {
+          flame.scale.z = 0.2 + 0.8 * Math.min(1, round.velocity.length() / stores.jolt.snap!.topSpeed);
+          const puff = mesh.getObjectByName("SidePuff")!;
+          const pulse = round.pulse ?? 0;
+          puff.visible = !round.coasting && Math.abs(pulse) > 0.01;
+          puff.position.x = -Math.sign(pulse) * missileSize.jolt.radius;
+          puff.rotation.y = -Math.sign(pulse) * 1.25;
+          puff.scale.set(0.045, 0.045, 0.65).multiplyScalar(Math.abs(pulse));
+        } else flame.scale.z = 0.85 + Math.random() * 0.3;
       }
       mesh.position.copy(round.position);
       mesh.quaternion.setFromUnitVectors(
@@ -237,8 +327,16 @@ export class CombatVisuals {
       );
     }
     for (const impact of impacts) {
+      // Carry the light right up to the burst.
+      const streak = impact.store === "jolt" && [...this.streaks].find(([id]) => !visible.some((round) => round.id === id))?.[1];
+      if (streak) streak.add(impact.point);
       const blast = this.blastFor(impact);
       if (blast) this.explode(blast);
+    }
+    for (const [id, streak] of this.streaks) {
+      if (streak.update(dt) || visible.some((round) => round.id === id)) continue;
+      streak.dispose();
+      this.streaks.delete(id);
     }
     this.explosions.update(dt, viewScale);
   }
@@ -257,7 +355,12 @@ export class CombatVisuals {
   scorch({ point, size }: Blast) {
     this.explosions.scorch(point, size);
   }
+  private clearStreaks() {
+    for (const streak of this.streaks.values()) streak.dispose();
+    this.streaks.clear();
+  }
   clearEffects() {
+    this.clearStreaks();
     this.explosions.clear();
   }
   show(active: boolean) {
@@ -270,6 +373,7 @@ export class CombatVisuals {
     this.hidden.forEach(({ node, visible }) => {
       node.visible = visible;
     });
+    this.clearStreaks();
     this.mounted.removeFromParent();
     this.group.removeFromParent();
     for (const geometry of [
@@ -279,6 +383,8 @@ export class CombatVisuals {
       this.targetGeometry,
       this.groundGeometry,
       this.flameGeometry,
+      this.plumeGeometry,
+      this.driveGeometry,
       this.finGeometry,
     ])
       geometry.dispose();
@@ -288,6 +394,8 @@ export class CombatVisuals {
       this.groundPaint,
       this.airPaint,
       this.flamePaint,
+      this.plumePaint,
+      this.streakPaint,
       this.char,
     ])
       material.dispose();

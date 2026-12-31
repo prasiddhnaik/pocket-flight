@@ -96,6 +96,7 @@ function StormwatchKeys() {
       <div><kbd>Space</kbd> Hold to pursue</div><div><kbd>T</kbd> Next target</div>
       <div><kbd>L</kbd> Fire on lock</div><div><kbd>V</kbd> Evade with flares</div>
       <div><kbd>J</kbd> Cannon</div><div><kbd>K</kbd> Rocket</div>
+      <div><kbd>N</kbd> Swap missile</div>
       <div><kbd>Shift</kbd> Accelerate</div><div><kbd>B</kbd> Tight turn</div>
     </div>
   );

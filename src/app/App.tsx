@@ -411,6 +411,9 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
+    if (game.current) game.current.pilotLockerOpen = panel === "pilot";
+  }, [panel]);
+  useEffect(() => {
     if (studioOpen || show) return;
     if (!panel && mode !== "paused" && mode !== "result") return;
     const previous = document.activeElement as HTMLElement;

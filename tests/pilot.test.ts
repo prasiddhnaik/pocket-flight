@@ -8,7 +8,8 @@ import { load, state } from "../scripts/fit/load";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
 import { measurePilotSeats } from "../scripts/measure-pilot-seats";
 import { ANKLE_FROM_BALL, gripTarget, Pilot, pilotSeats, wristOffset } from "../src/aircraft/pilot";
-import { averageBuild, defaultOutfit, setOutfit, wornOf } from "../src/aircraft/pilot-outfit";
+import { unpackFarModel } from "../src/aircraft/far-model";
+import { averageBuild, defaultOutfit, defaultWoman, flightSuits, setOutfit, wardrobe, wornOf } from "../src/aircraft/pilot-outfit";
 import seats from "../src/aircraft/pilot-seats.json";
 import rig from "../src/aircraft/pilot-rig.json";
 
@@ -182,6 +183,58 @@ test("from the Aurelia seat the pilot's legs and arms leave the displays and til
     const elbow = pilot.locate(`forearm_${side}`);
     for (const { at, bone } of skin(group)) if (bone === `upperarm_${side}` || bone === `upperroll1_${side}` || bone === `upperroll2_${side}`) expect(at.distanceTo(elbow)).toBeLessThan(0.2);
   }
+});
+
+test("locker and cockpit keep their own geometry and reuse morph textures across outfit and view changes", async () => {
+  const [gltf, far] = await Promise.all([
+    model(),
+    Bun.file(new URL("../public/assets/pilot/fighter-pilot-far.bin", import.meta.url)).arrayBuffer().then(unpackFarModel),
+  ]);
+  const pilot = new Pilot(new T.Group(), "aurelia", Promise.resolve(gltf));
+  await pilot.ready;
+  const find = (root: T.Object3D) => root.getObjectByName("Pilot_body") as T.SkinnedMesh;
+  const locker = find(gltf.scene), seated = find(pilot.root), source = locker.geometry;
+  const original = source.index, wear = wardrobe(gltf.scene);
+  wear();
+  const lockerId = locker.geometry.uuid, seatId = seated.geometry.uuid;
+  const camera = new T.PerspectiveCamera();
+  let released = false;
+  seated.geometry.addEventListener("dispose", () => { released = true; });
+  try {
+    expect(lockerId).not.toBe(seatId);
+    for (const outfit of [defaultWoman, flightSuits.find(p => p.outfit.suit === "nightflare")!.outfit, defaultOutfit]) {
+      setOutfit(outfit);
+      wear();
+      const outfitIndex = wornOf(source).index;
+      expect(locker.geometry.uuid).toBe(lockerId);
+      expect(locker.geometry.index === outfitIndex).toBe(true);
+      expect(seated.geometry.index === outfitIndex).toBe(true);
+      camera.position.z = 1000;
+      pilot.setDetail(far, camera, 960);
+      expect(seated.geometry.uuid).toBe(seatId);
+      expect(seated.geometry.index!.count).toBeLessThan(outfitIndex!.count);
+      expect(locker.geometry.index === outfitIndex).toBe(true);
+      camera.position.copy(pilot.root.getWorldPosition(new T.Vector3()));
+      pilot.setDetail(far, camera, 960);
+      expect(seated.geometry.index === outfitIndex).toBe(true);
+      pilot.setFirstPerson(true);
+      expect(seated.geometry.uuid).toBe(seatId);
+      expect(seated.geometry.index!.count).toBeLessThan(outfitIndex!.count);
+      expect(locker.geometry.index === outfitIndex).toBe(true);
+      pilot.setFirstPerson(false);
+      expect(seated.geometry.uuid).toBe(seatId);
+      expect(seated.geometry.index === outfitIndex).toBe(true);
+      expect(source.index === original).toBe(true);
+    }
+  } finally {
+    pilot.dispose();
+    setOutfit(null);
+  }
+  expect(released).toBe(true);
+  pilot.setFirstPerson(true);
+  expect(source.index === original).toBe(true);
+  expect(locker.geometry.index === wornOf(source).index).toBe(true);
+  expect(locker.geometry.getAttribute("position") === source.getAttribute("position")).toBe(true);
 });
 
 test("outside views get the Aurelia pilot's whole body back, in the airframe's own seat", async () => {

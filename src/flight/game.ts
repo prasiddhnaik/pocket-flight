@@ -96,6 +96,8 @@ export class PocketFlight {
   private savedFrame: ReplayFrame | null = null;
   private nextArchive = 10;
   private suspended = false;
+  pilotLockerOpen = false;
+  private backdropReady = false;
   private archive = new ReplayArchive(() => this.replayLibrary);
   readonly replayVideo = new ReplayVideoExport();
   private replayLive: ReplayFrame | null = null;
@@ -240,6 +242,7 @@ export class PocketFlight {
     const w = this.container.clientWidth,
       h = this.container.clientHeight;
     this.renderer.setSize(w, h);
+    this.backdropReady = false;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
@@ -1139,6 +1142,13 @@ export class PocketFlight {
       this.last = now;
       return;
     }
+    // The locker has its own live 3D view. Keep the last frame behind it
+    // until the canvas is resized or the panel closes, leaving music running.
+    if (this.pilotLockerOpen && this.backdropReady && (this.mode === "menu" || this.mode === "paused")) {
+      this.last = now;
+      this.updateAudio();
+      return;
+    }
     const elapsed = (now - (this.last || now)) / 1000;
     const dt = Math.min(elapsed, 0.05);
     this.last = now;
@@ -1198,6 +1208,7 @@ export class PocketFlight {
       this.updateDetail();
       this.renderer.render(this.scene, this.camera);
     }
+    this.backdropReady = true;
     this.replayVideo.draw(this.renderer.domElement);
     if (this.mode === "replay" && this.replayEnded) {
       this.replayVideo.finish();

@@ -1,7 +1,7 @@
 import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { loadPilot } from "../pilot";
-import { onOutfit, outfitChosen, seated, wardrobe } from "../pilot-outfit";
+import { disposePilotViews, onOutfit, outfitChosen, seated, wardrobe } from "../pilot-outfit";
 import { PilotSkeleton } from "../pilot-skeleton";
 
 /** Where a skeleton's joints stood when its mesh was bound: a frame with x to the pilot's right and y up, sized by the trunk. */
@@ -25,7 +25,8 @@ export class TernCrew {
   private follows: { from: T.Object3D; to: T.Bone; offset: T.Matrix4 }[] = [];
   private wear: () => void = () => {};
   private inside = false;
-  private loading = false;
+  private loading?: Promise<void>;
+  get ready() { return this.loading; }
   private disposed = false;
   private readonly stopListening: () => void;
   constructor(private readonly root: T.Object3D, private readonly own: readonly T.Object3D[]) {
@@ -44,12 +45,11 @@ export class TernCrew {
   }
   private sync() {
     if (outfitChosen() && !this.figure && !this.loading) {
-      this.loading = true;
-      loadPilot().then((gltf) => {
+      this.loading = loadPilot().then((gltf) => {
         if (!this.disposed) this.seat(gltf.scene);
       }, () => {
         // The Tern's own pilot stays in the seat; the next change tries again.
-      }).finally(() => { this.loading = false; });
+      }).finally(() => { this.loading = undefined; });
     }
     this.wear();
     this.show(this.inside);
@@ -102,6 +102,9 @@ export class TernCrew {
   dispose() {
     this.disposed = true;
     this.stopListening();
-    this.figure?.removeFromParent();
+    if (this.figure) {
+      this.figure.removeFromParent();
+      disposePilotViews(this.figure);
+    }
   }
 }

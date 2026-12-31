@@ -323,6 +323,8 @@ test("the flight suits keep their cut, gear and callsign in the locker and cockp
   const whole = mesh.geometry, kit = whole.getAttribute("_kit"), part = whole.getAttribute("_part");
   const targets = mesh.morphTargetDictionary!, weights = mesh.morphTargetInfluences!;
   const wear = wardrobe(scene, seated);
+  wear();
+  const display = mesh.geometry;
   expect(Object.keys(suits)).toEqual(flightSuits.map(({ outfit }) => outfit.suit!));
   expect(parseOutfit({ ...defaultWoman, suit: undefined })).toEqual(defaultWoman);
   expect(parseOutfit({ ...defaultWoman, suit: "constructor" }).suit).toBeUndefined();
@@ -335,7 +337,9 @@ test("the flight suits keep their cut, gear and callsign in the locker and cockp
       setOutfit(saved);
       wear();
       const suit = saved.suit!, indices = new Set(mesh.geometry.index!.array);
-      expect(mesh.geometry).toBe(wornOf(whole, hiddenParts(saved), suit));
+      expect(mesh.geometry.uuid).toBe(display.uuid);
+      expect(mesh.geometry.index === wornOf(whole, hiddenParts(saved), suit).index).toBe(true);
+      expect(mesh.geometry.morphAttributes.position === whole.morphAttributes.position).toBe(true);
       expect(weights[targets.bareArms]).toBe(Number(suit === "offDuty"));
       expect(weights[targets.rolledSleeves]).toBe(Number(suit === "rose"));
       expect(weights[targets.valkyrie]).toBe(1);

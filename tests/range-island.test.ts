@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { prepareIsland } from "../src/world/terrain-material";
 import { rangeTargets } from "../src/flight/combat/range";
 import { FlightPhysics } from "../src/flight/physics";
 import { rangeLayout, rangeSurface, rangeWorld, setRangeHeights } from "../src/world/range-island";
@@ -22,6 +23,39 @@ beforeAll(() => {
   setRangeHeights(new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)));
 });
 afterAll(() => setRangeHeights(null));
+
+test("terrain skips only submerged faces above water and restores them for picking", async () => {
+  const island = await parse("range-island.glb");
+  const mesh = island.children[0] as T.Mesh<T.BufferGeometry, T.Material>;
+  const { geometry } = mesh;
+  const index = geometry.index!;
+  const position = geometry.attributes.position;
+  const submerged = (i: number) =>
+    Math.max(position.getY(index.getX(i)), position.getY(index.getX(i + 1)), position.getY(index.getX(i + 2))) < -16;
+  let hidden = 0;
+  for (let i = 0; i < index.count; i += 3) if (submerged(i)) hidden += 3;
+  expect(hidden).toBeGreaterThan(index.count / 4);
+  prepareIsland(mesh);
+  const camera = new T.PerspectiveCamera();
+  const args = [{} as T.WebGLRenderer, new T.Scene(), camera, geometry, mesh.material, island] as const;
+  camera.position.y = 40;
+  camera.updateMatrixWorld();
+  mesh.onBeforeRender(...args);
+  expect(geometry.drawRange.count).toBe(index.count - hidden);
+  let misplaced = 0;
+  for (let i = 0; i < index.count; i += 3) if (submerged(i) !== (i >= geometry.drawRange.count)) misplaced++;
+  expect(misplaced).toBe(0);
+  mesh.onAfterRender(...args);
+  const ray = new T.Raycaster(new T.Vector3(-1150, 10, -1150), new T.Vector3(0, -1, 0));
+  expect(ray.intersectObject(mesh)[0].point.y).toBeLessThan(-1);
+  for (const eye of [[0, -2, 0], [8000, 100, 0], [0, 0.2, 0]]) {
+    camera.position.fromArray(eye);
+    camera.updateMatrixWorld();
+    mesh.onBeforeRender(...args);
+    expect(geometry.drawRange.count).toBe(Infinity);
+    mesh.onAfterRender(...args);
+  }
+});
 
 test("the collision grid is the visible Blender mesh", async () => {
   const scene = await parse("range-island.glb");

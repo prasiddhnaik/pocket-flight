@@ -1,6 +1,7 @@
 import type { DeckMotion, WirePose } from "./nimitz-layout";
 import { createNimitz, carrierObstacles } from "./nimitz";
 import * as T from "three";
+import { prepareIsland } from "./terrain-material";
 import { addRangeScenery } from "./range-scenery";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { compactSceneryTextures } from "./texture-memory";
@@ -44,9 +45,30 @@ function instances(asset: T.Group, placements: Placement[], name: string) {
     });
     batch.computeBoundingBox();
     batch.computeBoundingSphere();
+    if (placements.length > 1) cullSceneryInstances(batch);
     group.add(batch);
   });
   return group;
+}
+
+/** An airfield or village can be behind the camera even when the batch sphere
+ * crosses it. Trim the invisible tail without rewriting any instance buffers. */
+export function cullSceneryInstances(batch: T.InstancedMesh) {
+  const matrix = new T.Matrix4();
+  const frustum = new T.Frustum();
+  if (!batch.geometry.boundingBox) batch.geometry.computeBoundingBox();
+  const bounds = Array.from({ length: batch.count }, (_, i) => {
+    batch.getMatrixAt(i, matrix);
+    return batch.geometry.boundingBox!.clone().applyMatrix4(matrix);
+  });
+  function trim(camera: T.Camera) {
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(batch.matrixWorld);
+    frustum.setFromProjectionMatrix(matrix);
+    while (batch.count && !frustum.intersectsBox(bounds[batch.count - 1])) batch.count--;
+  }
+  batch.onBeforeRender = (_renderer, _scene, camera) => trim(camera);
+  batch.onBeforeShadow = (_renderer, _scene, _camera, shadow) => trim(shadow);
+  batch.onAfterRender = batch.onAfterShadow = () => { batch.count = bounds.length; };
 }
 
 function placement(
@@ -386,6 +408,7 @@ export function addEnvironmentAssets(
         const geometry = part.geometry.clone().applyMatrix4(part.matrixWorld);
         land.geometry.dispose();
         land.geometry = geometry;
+        prepareIsland(land);
       });
     }),
     load("plantation-cottage").then((model) => {
@@ -416,19 +439,13 @@ export function addEnvironmentAssets(
       load(asset).then((model) => {
         if (disposed) return;
         const sites = landmarks.filter((site) => site.asset === asset);
-        root.add(instances(model, sites.map(({ matrix, tint }) => ({ matrix, tint })), asset));
+        root.add(instances(model, sites, asset));
         for (const site of sites) for (const part of site.placeholder) part.visible = false;
       }),
     ),
     load("coastal-hangar").then((model) => {
       if (disposed) return;
-      root.add(
-        instances(
-          model,
-          hangars.map((h) => ({ matrix: h.matrix })),
-          "Coastal hangars",
-        ),
-      );
+      root.add(instances(model, hangars, "Coastal hangars"));
       hangars.forEach((h) =>
         h.placeholder.forEach((o) => {
           o.visible = false;

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { prepareIsland } from "./terrain-material";
 import { rangeLayout } from "./range-island";
 
 // The island and its dressing load with each world. The game and Replay Studio
@@ -42,6 +43,7 @@ export async function addRangeScenery(root: T.Object3D, land: T.Mesh) {
     if (!(part instanceof T.Mesh)) return;
     // The shared terrain material keeps both islands in one visual language.
     part.material = land.material;
+    prepareIsland(part);
     part.receiveShadow = true;
   });
   dressing.traverse((part) => {

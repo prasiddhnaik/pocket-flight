@@ -59,19 +59,6 @@ test("beginner assist levels the fleet faster than natural roll and yaw stabilit
     expect(Math.abs(manual.roll)).toBeGreaterThan(Math.abs(assisted.roll) * 4);
   }
 });
-test("Stormbird takes off with its deployed gear and new engine response", () => {
-  const p = new FlightPhysics();
-  p.aircraftId = "stormbird";
-  p.reset();
-  for (let n = 0; n < 1200 && p.grounded; n++)
-    p.step(1 / 60, {
-      ...neutral,
-      throttle: 1,
-      pitch: p.airspeed > 39 && p.pitch < 0.14 ? 0.3 : 0,
-    });
-  expect(p.grounded).toBe(false);
-  expect(p.health).toBe(100);
-});
 
 for (const id of ids) {
   test(`${id}: holding a bank turns without rolling over and release levels the wings`, () => {

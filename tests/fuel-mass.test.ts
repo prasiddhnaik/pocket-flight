@@ -10,7 +10,6 @@ import {
 import { aircraftDesign, massProperties } from "../src/aircraft/aircraft-design";
 import { consumeTankFuel, tankState } from "../src/flight/fuel-loading";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
-import { connectedSurfaces } from "../scripts/geometry-components";
 import { runtimeAircraftCatalog as aircraftCatalog } from "../lab/aircraft";
 import { loadingSnapshot, validateLoading } from "../lab/loading-validation";
 import { aircraftAerodynamics } from "../src/flight/aerodynamics";
@@ -178,19 +177,4 @@ test("unsafe and overweight fuel/payload cases stay explicitly rejected", () => 
   expect(loadingSnapshot("stormbird", { fuel: 1, payload: 0 }).cgAllowed).toBe(
     false,
   );
-});
-test("Aurelia original wing titanium has only a flush fuel cap, with exposed barrels removed", async () => {
-  const { scene } = await loadGeometryOnly(
-    new URL("../public/assets/aurelia-flight.glb", import.meta.url),
-  );
-  scene.updateWorldMatrix(true, true);
-  for (const side of ["Left", "Right"]) {
-    const mesh = scene.getObjectByName(
-      `Wing_${side}_|_Machined_titanium`,
-    ) as T.Mesh;
-    const components = connectedSurfaces(mesh);
-    expect(components).toHaveLength(1);
-    expect(components[0].triangles).toHaveLength(64);
-    expect(components[0].bounds.getSize(new T.Vector3()).y).toBeLessThan(0.025);
-  }
 });

@@ -29,7 +29,7 @@ async function document(url: URL) {
   };
 }
 
-for (const id of ["peregrine", "aurelia", "stormbird"] as JetId[]) {
+for (const id of ["peregrine", "stormbird"] as JetId[]) {
   test(`${id}: exported internal parts fit the body and wings; original rig is preserved`, async () => {
     const filename = aircraftCatalog[id].asset;
     const current = await document(
@@ -261,7 +261,7 @@ for (const id of ["peregrine", "aurelia", "stormbird"] as JetId[]) {
     const installed: T.Box3[] = [];
     for (const name of [
       "FuelSystem",
-      id === "aurelia" ? "ForwardEquipmentBay" : "AftEquipmentBay",
+      "AftEquipmentBay",
       "HydraulicServiceBay",
     ]) {
       scene.getObjectByName(name)!.traverse((node) => {

@@ -60,4 +60,7 @@ test("skin warm-up shares a shader that bounds mirrored decals before projection
   expect(loop).toContain("continue;");
   expect(fragment.slice(0, fragment.indexOf(loop))).toContain("dFdx(vSkinPos)");
   expect(fragment).toContain("textureGrad(decalAtlas");
+  // The panel function takes its pixel size as an argument; deriving it inside is far slower.
+  const panels = fragment.slice(fragment.indexOf("vec4 skinPanels("), fragment.indexOf("vec3 skinN ="));
+  expect(panels).not.toMatch(/dFd[xy]|fwidth/);
 });

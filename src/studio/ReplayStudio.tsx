@@ -71,7 +71,8 @@ export default function ReplayStudio({
 }: {
   library: ReplayLibrary;
   initialReplay: SavedReplay | null;
-  onClose: () => void;
+  /** Receives the final save, which settles even if saving fails. */
+  onClose: (saved: Promise<void>) => void;
 }) {
   const [project, setProject] = useState<StudioProject>(() =>
     initialReplay ? addReplayClip(newProject(), initialReplay) : newProject(),
@@ -267,8 +268,7 @@ export default function ReplayStudio({
     exporting.current = false;
     preparing.current = false;
     stop();
-    void persist(projectRef.current);
-    onClose();
+    onClose(persist(projectRef.current));
   }
   async function play() {
     if (running.current) {

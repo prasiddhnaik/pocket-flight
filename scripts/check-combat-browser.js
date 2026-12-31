@@ -14,10 +14,11 @@ async (page) => {
       await window.pocketFlight.world.ready;
     });
     const choose = async (name) => {
-      await page.getByRole("combobox", { name: "Choose aircraft" }).click();
+      await page.getByRole("combobox", { name: "Change plane" }).click();
       await page.getByRole("option", { name }).click();
     };
     await choose(/F-15C/);
+    await page.getByRole("tab", { name: "Fight" }).click();
     await page
       .getByRole("button", { name: "Weapons sandbox", exact: true })
       .click();
@@ -247,6 +248,7 @@ async (page) => {
         window.pocketFlight.menu();
       });
       await choose(name);
+      await page.getByRole("tab", { name: "Fight" }).click();
       await page
         .getByRole("button", { name: "Weapons sandbox", exact: true })
         .click();

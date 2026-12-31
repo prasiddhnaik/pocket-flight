@@ -113,9 +113,9 @@ try {
     await Promise.all([g.aircraft.ready, g.world.ready]);
     if (g.audio.enabled) g.audio.toggle();
   });
-  await button("Air combat").waitFor();
+  await page.getByRole("tab", { name: "Fight" }).click();
   await shot("menu");
-  await button("Air combat").click();
+  await button("Start Stormwatch").click();
   await button("Launch Stormwatch").waitFor();
   await page.waitForTimeout(350);
   await shot("briefing");
@@ -357,7 +357,7 @@ try {
   await button(/Back to the island/i)
     .first()
     .click({ timeout: 4500 });
-  await button(/Choose a mission/).click();
+  await button("Change mission").click();
   const mission = page
     .locator(".mission-option")
     .filter({ hasText: "Stormwatch" });
@@ -370,7 +370,9 @@ try {
   await button(/Back to the island/i)
     .first()
     .click();
-  await button("Free flight").click();
+  await button("Change mission").click();
+  await button(/Nowhere to be/).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Start flight" }).click();
   await page.waitForFunction(
     () =>
       window.pocketFlight.mode === "playing" &&

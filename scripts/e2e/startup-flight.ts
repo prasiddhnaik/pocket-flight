@@ -57,10 +57,12 @@ async function check(page: Page, choice: Choice): Promise<Omit<Result, "choice" 
   console.log(`Renderer ${choice}: ${graphics}`);
   phase("load");
   // The menu enables its launch buttons once React has seen the aircraft ready; slow runners take a while.
-  const launch = page.getByRole("button", { name: "Free flight" }).first();
+  await page.getByRole("button", { name: "Change mission" }).click({ timeout: 180_000 });
+  await page.getByRole("button", { name: "Nowhere to be" }).click();
+  const launch = page.getByRole("dialog").getByRole("button", { name: "Start flight" });
   await launch.waitFor({ state: "visible", timeout: 180_000 });
-  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Free flight") && !b.disabled), null, { timeout: 180_000 })
-    .catch(() => { throw new Error("the Free flight button never became enabled"); });
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.closest("[role=dialog]") && b.textContent?.includes("Start flight") && !b.disabled), null, { timeout: 180_000 })
+    .catch(() => { throw new Error("the Start flight button never became enabled"); });
   await launch.click({ timeout: 60_000 });
   await page.waitForFunction(() => window.pocketFlight!.mode === "playing", null, { timeout: 60_000 });
   const cockpitStart = await page.evaluate(async () => {

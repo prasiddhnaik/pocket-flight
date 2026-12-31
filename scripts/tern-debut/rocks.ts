@@ -71,9 +71,11 @@ export function islands(live = false) {
   const stone = new T.ShaderMaterial({
     side: T.DoubleSide,
     vertexColors: true,
+    // The film only visits by day; the main menu also shows the cliffs at dusk.
+    uniforms: { dusk: { value: 0 } },
     vertexShader: `varying vec3 p,n,local;varying float c;
  void main(){local=position*vec3(length(modelMatrix[0].xyz),length(modelMatrix[1].xyz),length(modelMatrix[2].xyz));p=(modelMatrix*vec4(position,1.)).xyz;n=normalize(mat3(transpose(inverse(modelMatrix)))*normal);c=color.r;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-    fragmentShader: `varying vec3 p,n,local;varying float c;
+    fragmentShader: `uniform float dusk;varying vec3 p,n,local;varying float c;
  float hash(vec2 p){vec3 v=fract(vec3(p.xyx)*.1031);v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
  float fbm(vec2 p){float a=.54,h=0.;for(int i=0;i<6;i++){h+=a*noise(p);p=mat2(1.74,1.08,-1.08,1.74)*p;a*=.49;}return h;}
@@ -83,7 +85,7 @@ export function islands(live = false) {
   vec2 q=vec2(local.x+local.z*.68,local.y)*.85;
   float w=fbm(q*.31),ridge=fbm(q*vec2(1.2,.18)+w*1.44),bands=noise(vec2(q.x*.21,q.y*5.+w*3.8));
   float grain=fbm(q*6.+ridge*2.);
-  float light=.175+.98*max(0.,dot(normalize(vec3(-.89,.76,.24)),sn));
+  float light=.175+.98*max(0.,dot(normalize(mix(vec3(-.89,.76,.24),vec3(-.35,.3,.9),dusk)),sn));
   float cracks=smoothstep(.26,.63,ridge+.17*grain);
   vec3 cliff=mix(vec3(.065,.081,.105),vec3(.42,.37,.286),clamp(w*.57+bands*.18+.26*grain,0.,1.))*(.19+.9*cracks)*(.54+.76*grain);
   vec3 moss=mix(vec3(.024,.082,.043),vec3(.28,.32,.095),grain*w*1.67);
@@ -92,8 +94,9 @@ export function islands(live = false) {
   rock*=.68+.42*smoothstep(.15,.68,fbm(q*vec2(3.,.67)*.4+w));
   rock*=.56+.44*smoothstep(0.,3.,local.y+grain*1.2);
   rock+=vec3(.64,.71,.76)*(1.-smoothstep(.0,.99,local.y-fbm(q)*.52))*(.27+grain);
+  rock*=mix(vec3(1.),vec3(.62,.4,.34),dusk);
   float distanceToEye=length(cameraPosition-p);
-  gl_FragColor=vec4(mix(rock,vec3(.61,.765,.89),1.-exp(-distanceToEye*.00106)),1.);
+  gl_FragColor=vec4(mix(rock,mix(vec3(.61,.765,.89),vec3(.6,.4,.33),dusk),1.-exp(-distanceToEye*.00106)),1.);
  }`,
   });
   const walls = Array.from({ length: 6 }, (_, i) => rockSurface(false, i + 4, live));
@@ -149,12 +152,15 @@ export function islands(live = false) {
       );
   }
   const arch = new T.Mesh(rockSurface(true, 6, live), stone);
+  arch.name = "Arch";
   arch.position.set(0, -0.4, 674);
   group.add(arch);
   const cape = new T.Group();
+  cape.name = "Cape";
   cape.position.set(-48, 0, 980);
   group.add(cape);
   const island = spire(-48, 980, 33, 30, 28, 4);
+  island.name = "Cape rock";
   island.rotation.y = 0;
   const white = new T.MeshStandardMaterial({ color: 0xf4ece0 }),
     red = new T.MeshStandardMaterial({ color: 0xb23320 }),

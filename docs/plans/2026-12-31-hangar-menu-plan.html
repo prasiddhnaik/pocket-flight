@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hangar menu build plan · Pocket Flight</title>
+<style>
+  body { font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1b1f24; background: #fff; margin: 0; }
+  main, header { max-width: 860px; margin: 0 auto; padding: 0 20px; }
+  header { padding-top: 32px; border-bottom: 1px solid #d0d7de; padding-bottom: 16px; }
+  h1 { font-size: 1.7rem; margin: 0 0 6px; }
+  h2 { font-size: 1.2rem; margin: 32px 0 8px; border-bottom: 1px solid #eaeef2; padding-bottom: 4px; }
+  h3 { font-size: 1rem; margin: 20px 0 6px; }
+  .meta { color: #57606a; font-size: .9rem; margin: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .93rem; margin: 8px 0; }
+  th, td { border: 1px solid #d0d7de; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; }
+  code { font: .88em ui-monospace, SFMono-Regular, Menlo, monospace; background: #f6f8fa; padding: 1px 4px; border-radius: 4px; }
+  .who { white-space: nowrap; font-size: .85rem; color: #57606a; }
+  .note { border-left: 3px solid #9a6700; background: #fff8c5; padding: 8px 12px; margin: 12px 0; }
+  li { margin: 3px 0; }
+  footer { max-width: 860px; margin: 40px auto; padding: 0 20px; color: #57606a; font-size: .85rem; }
+  @media print { body { font-size: 12px; } }
+  img { width: 100%; border-radius: 8px; }
+</style>
+</head>
+<body>
+<header><h1>Hangar menu build plan</h1>
+<p class="meta">31 December 2026 · branch <code>hangar-menu</code> · follows the <a href="2026-12-31-hangar-menu-design.html">hangar menu design</a></p></header>
+<main>
+<section><h2>Rules for every task</h2><ul>
+<li>Do not change flight tuning, saved data, or the unfinished missile work in the other checkout.</li>
+<li>The debut film and airshow must look the same as before.</li>
+<li>Write each test first, see it fail, then make it pass. Commit after each task.</li></ul></section>
+<section><h2>1. Live background</h2><p>Create <code>src/flight/menu-scene.ts</code> and <code>src/flight/airshow/depth.ts</code>. Change <code>src/flight/game.ts</code>, <code>scripts/tern-debut/rocks.ts</code>, <code>scripts/tern-debut/water.ts</code>. Test: <code>tests/menu-scene.test.ts</code>.</p><ul><li><code>loadMenuScene(): Promise&lt;MenuScene&gt;</code>, with <code>render(renderer, aircraft, { time, night })</code>, <code>camera</code> and <code>dispose()</code>. It is loaded separately from the main game code.</li><li><code>wrapAhead(z, travel, length)</code> returns a cliff's position in the range −length/2 to length/2. Test that it stays in range and repeats after one length.</li><li><code>menuFrame(size)</code> returns the camera distance for a plane. Test that a plane twice as long is viewed from twice as far.</li><li>The game draws this scene only in the menu, moves the plane back before a flight, and uses the Palm Bay view if loading fails. <code>game.menuReady</code> always resolves.</li><li><b>Stop point:</b> pictures of all nine planes by day and at dusk, plus frame times at 1440 × 900. If 95% of frames cannot stay at or under 16.7 ms, ask the owner.</li></ul></section>
+<section><h2>2. Menu</h2><p>Create <code>src/app/MainMenu.tsx</code>, <code>src/app/MainMenu.css</code>, <code>src/app/menu-film.ts</code>. Change <code>App.tsx</code>, <code>style.css</code>, <code>AircraftPicker.tsx</code>. Test: <code>tests/menu-film.test.ts</code>.</p><ul><li><code>filmChoice(replays, projects)</code> returns nothing, a new film from the last flight, or the newest film if it already uses that flight. Test all three, plus a flight that was changed after its film was made.</li><li>Fly, Fight and Film as designed, in Archivo. Arrow keys move between tabs.</li><li>Customize panel: paint, pilot, aircraft viewer, Tern debut film and credits.</li><li>Remove the old menu's code and styles once nothing uses them.</li></ul></section>
+<section><h2>3. Checks and guides</h2><p>Change <code>scripts/e2e/startup-flight.ts</code>, the seven <code>scripts/check-*-browser.js</code> and <code>check-stormwatch.js</code> scripts that click old menu buttons, <code>README.md</code> and the Studio guide.</p><ul><li>Free flight is started through Change mission, then Nowhere to be.</li><li>Run the build, full tests, repository check, and the flight check for all nine planes.</li><li>Return to the menu ten times and compare graphics memory.</li></ul></section>
+
+<section><h2>Most likely to go wrong</h2><ul>
+<li>Stutter on take-off because the plane was prepared only for the menu's lighting. The plane must be prepared for both.</li>
+<li>Changing planes quickly, or starting a flight while a plane is still loading.</li>
+<li>Night chosen before the dusk sky has loaded.</li>
+<li>A very old or unreadable saved flight. Film must still open Studio.</li>
+<li>White planes making the white title hard to read.</li></ul></section>
+</main></body></html>

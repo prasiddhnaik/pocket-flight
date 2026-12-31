@@ -11,6 +11,7 @@ import { CombatVisuals } from "../src/flight/combat/visuals";
 import { interceptors, Stormwatch } from "../src/flight/combat/stormwatch";
 import { InterceptFlight } from "../src/flight/combat/stormwatch-flight";
 import { FlightPhysics } from "../src/flight/physics";
+import { validateReplay } from "../src/replay/replay-data";
 
 const pose: WeaponPose = { position: new Vector3(0, 1000, 0), quaternion: new Quaternion(), velocity: new Vector3(0, 0, -150) };
 const floor = () => -1000;
@@ -236,3 +237,36 @@ test("Jolt outruns every other missile after lighting", () => {
   };
   expect(peak("jolt")).toBeGreaterThan(Math.max(...["air-to-air", "rime-2", "halcyon"].map(peak)));
 });
+
+// Far enough for the Rime II to burn out in flight. The Jolt coasts and puffs at any range.
+for (const store of Object.keys(stores))
+  test(`a flight that fired a ${store} can be saved and read back`, () => {
+    const { kind } = stores[store];
+    const sim = rig([store], [drone(2000)]);
+    const frames = [];
+    let fired = false;
+    for (let i = 0; i < 8 * 15; i++) {
+      run(sim, 4 / 60);
+      if (!fired && (kind === "rocket" || sim.locked)) fired = sim.trigger(kind, true, pose);
+      frames.push({
+        t: i / 15, worldTime: i / 15, p: [0, 1000, 0], q: [0, 0, 0, 1], surfaces: { pitch: 0, roll: 0, yaw: 0 },
+        throttle: 1, speed: 150, propAngle: 0, propRpm: 0, suspension: 0, gearDamage: 0, ring: 0,
+        gearVisible: false, propVisible: true, engineOut: false, night: false, wings: [], debris: [],
+        combat: captureCombat(sim, []),
+      });
+    }
+    expect(fired).toBe(true);
+    const sizes = new Set(frames.flatMap(({ combat }) => combat.rounds.map((round) => round.length)));
+    expect([...sizes].sort((a, b) => a - b)).toEqual(store === "jolt" ? [8, 9, 10] : store === "rime-2" ? [8, 9] : [8]);
+    const replay = {
+      schemaVersion: 1, id: "flight", name: "Combat", aircraft: "f15c", paint: 0, mission: "combat",
+      createdAt: 1, updatedAt: 1, duration: frames[frames.length - 1].t, trimmed: false, frames,
+    };
+    expect(validateReplay(JSON.parse(JSON.stringify(replay)))).toBe(true);
+    const { rounds } = frames.find(({ combat }) => combat.rounds.length)!.combat;
+    const good = rounds[0];
+    for (const bad of [good.slice(0, 7), [...good.slice(0, 8), 0, 0, 0], [...good.slice(0, 8), NaN]]) {
+      rounds[0] = bad;
+      expect(validateReplay(replay)).toBe(false);
+    }
+  });

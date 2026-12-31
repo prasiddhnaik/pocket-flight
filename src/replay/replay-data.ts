@@ -39,7 +39,8 @@ const combatFrame = (c: CombatFrame) =>
   c.stores.every(Number.isFinite) &&
   Array.isArray(c.rounds) &&
   (c.tracks === undefined || (Array.isArray(c.tracks) && c.tracks.every((track) => vector(track, 7)))) &&
-  c.rounds.every((round) => vector(round, 8)) &&
+  // A missile with its motor out adds a ninth number, and a Jolt's side puff a tenth.
+  c.rounds.every((round) => [8, 9, 10].some((length) => vector(round, length))) &&
   Array.isArray(c.blasts) &&
   c.blasts.every((blast) => vector(blast, 5));
 export function validateReplay(value: unknown): value is SavedReplay {

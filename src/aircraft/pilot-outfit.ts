@@ -413,7 +413,7 @@ export function seated({ figure, build, tailored, gear, suit }: PilotBody = curr
 /** Metres a slimmer body or lighter kit sits lower and further back than the man in full kit, whom the seats are set for.
  * Outside views only: from the seat the eyes stay where the controls expect them. */
 export function settled({ figure, tailored, gear, suit }: Outfit = currentOutfit()) {
-  if (figure === "man") return gear.vest ? { down: 0, back: 0 } : gear.harness ? { down: 0.004, back: 0.012 } : { down: 0.005, back: 0.025 };
+  if (figure === "man") return gear.vest ? { down: 0, back: 0 } : gear.harness ? { down: 0.002, back: 0.012 } : { down: 0.005, back: 0.025 };
   const bomber = suit === "nightflare" && !gear.vest && !gear.harness;
   return { down: 0.024, back: gear.vest || bomber ? (tailored ? 0.027 : 0.015) : tailored ? 0.057 : 0.038 };
 }

@@ -25,7 +25,8 @@ export class TernCrew {
   private follows: { from: T.Object3D; to: T.Bone; offset: T.Matrix4 }[] = [];
   private wear: () => void = () => {};
   private inside = false;
-  private loading = false;
+  private loading?: Promise<void>;
+  get ready() { return this.loading; }
   private disposed = false;
   private readonly stopListening: () => void;
   constructor(private readonly root: T.Object3D, private readonly own: readonly T.Object3D[]) {
@@ -44,12 +45,11 @@ export class TernCrew {
   }
   private sync() {
     if (outfitChosen() && !this.figure && !this.loading) {
-      this.loading = true;
-      loadPilot().then((gltf) => {
+      this.loading = loadPilot().then((gltf) => {
         if (!this.disposed) this.seat(gltf.scene);
       }, () => {
         // The Tern's own pilot stays in the seat; the next change tries again.
-      }).finally(() => { this.loading = false; });
+      }).finally(() => { this.loading = undefined; });
     }
     this.wear();
     this.show(this.inside);

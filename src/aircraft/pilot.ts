@@ -90,10 +90,16 @@ const farFigure = new WeakMap<T.BufferGeometry, T.BufferGeometry | null>();
 const REACH = 1;
 
 let source: Promise<GLTF> | null = null;
+const fetchPilot = () => new GLTFLoader().loadAsync(PILOT_URL);
 export function loadPilot() {
-  return (source ??= new GLTFLoader().loadAsync(PILOT_URL).then((gltf) => {
+  // Share one retry across all consumers. Leave a later attempt possible
+  // if the connection is still down when the retry completes.
+  return (source ??= fetchPilot().catch(fetchPilot).then((gltf) => {
     dress(gltf.scene);
     return gltf;
+  }).catch((error) => {
+    source = null;
+    throw error;
   }));
 }
 

@@ -240,6 +240,7 @@ export class TernEffects {
   }
 
   get pilotSkeleton() { return this.crew.pilotSkeleton; }
+  get crewReady() { return this.crew.ready; }
 
   cockpit(inside: boolean, data?: CockpitState) {
     this.crew.show(inside);

@@ -1,7 +1,7 @@
 import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { loadPilot } from "../pilot";
-import { onOutfit, outfitChosen, seated, wardrobe } from "../pilot-outfit";
+import { disposePilotViews, onOutfit, outfitChosen, seated, wardrobe } from "../pilot-outfit";
 import { PilotSkeleton } from "../pilot-skeleton";
 
 /** Where a skeleton's joints stood when its mesh was bound: a frame with x to the pilot's right and y up, sized by the trunk. */
@@ -102,6 +102,9 @@ export class TernCrew {
   dispose() {
     this.disposed = true;
     this.stopListening();
-    this.figure?.removeFromParent();
+    if (this.figure) {
+      this.figure.removeFromParent();
+      disposePilotViews(this.figure);
+    }
   }
 }

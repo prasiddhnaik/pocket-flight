@@ -7,7 +7,7 @@ import { farGeometry, looksFar, type FarModel } from "./far-model";
 import rig from "./pilot-rig.json";
 import measured from "./pilot-seats.json";
 import { PilotSkeleton, type HoldName } from "./pilot-skeleton";
-import { dress, marksShown, onOutfit, partOf, seated, shape, wornOf } from "./pilot-outfit";
+import { disposePilotViews, dress, isolatePilotIndex, marksShown, onOutfit, partOf, seated, shape, wornOf } from "./pilot-outfit";
 
 /** Built by scripts/build-pilot.py and scripts/refine-pilot.py from "Fighter Pilot Character" by SoftNote (CC-BY-4.0). */
 export const PILOT_URL = "/assets/pilot/fighter-pilot.glb";
@@ -183,7 +183,7 @@ export class Pilot {
           node.castShadow = node.receiveShadow = true;
         }
         if (node.name === "Pilot_marks") this.marks = node;
-        if (node instanceof T.SkinnedMesh) this.meshes.push({ mesh: node, whole: node.geometry, inverses: node.skeleton.boneInverses, folded: seatViewBinds(node.skeleton) });
+        if (node instanceof T.SkinnedMesh) this.meshes.push({ mesh: node, whole: isolatePilotIndex(node), inverses: node.skeleton.boneInverses, folded: seatViewBinds(node.skeleton) });
       });
       this.root.add(figure);
       this.root.scale.setScalar(this.size);
@@ -199,7 +199,7 @@ export class Pilot {
   /** Puts the body in the seat for the current view and poses it. */
   private show() {
     const skeleton = this.skeleton;
-    if (!skeleton) return;
+    if (!skeleton || this.disposed) return;
     this.root.scale.setScalar(this.size);
     this.posture(skeleton);
     this.root.position.set(...this.seat.eye).sub(this.eyeLocal.clone().applyMatrix4(skeleton.toRoot(skeleton.bone("head"))).multiplyScalar(this.size));
@@ -209,7 +209,7 @@ export class Pilot {
     const clear = this.firstPerson && this.seat.clearSeatView;
     for (const { mesh, whole, inverses, folded } of this.meshes) {
       const worn = wornOf(this.farOf(mesh.name, whole) ?? whole);
-      mesh.geometry = clear ? seatViewOf(mesh, worn) : worn;
+      mesh.geometry.setIndex((clear ? seatViewOf(mesh, worn) : worn).index);
       shape(mesh, body);
       mesh.skeleton.boneInverses = clear ? folded : inverses;
     }
@@ -316,10 +316,11 @@ export class Pilot {
     this.firstPerson = on;
     this.show();
   }
-  /** Detaches without disposing: the geometry and textures are shared by every aircraft. */
+  /** Release only this seat's view of the shared pilot. */
   dispose() {
     this.disposed = true;
     this.stopListening();
     this.root.removeFromParent();
+    disposePilotViews(this.root);
   }
 }

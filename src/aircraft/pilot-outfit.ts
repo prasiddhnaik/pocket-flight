@@ -305,7 +305,10 @@ export function hiddenParts(outfit = currentOutfit()) {
   for (const item of gear) if (!wears(outfit, item.id)) for (const part of item.parts) bits |= 1 << partIndex.get(part)!;
   return bits;
 }
-const wornGeometry = new WeakMap<T.BufferGeometry, Map<number, T.BufferGeometry>>();
+// The exporter groups triangles by garment. Find the runs once, then copy
+// whole runs when dressing the pilot instead of visiting every triangle.
+type OutfitRun = { start: number; end: number; part: number; mask: number };
+const wornGeometry = new WeakMap<T.BufferGeometry, { runs: OutfitRun[]; outfits: Map<number, T.BufferGeometry> }>();
 /** The mesh without the gear left off: an extra index over the same vertices, kept for each combination. */
 export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = currentOutfit().suit, figure = currentOutfit().figure) {
   const parts = whole.getAttribute("_part"), index = whole.index;
@@ -316,10 +319,21 @@ export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = c
   const fitted = figure === "woman";
   const key = hidden + (style * 2 + Number(fitted)) * 2 ** 32;
   let kept = wornGeometry.get(whole);
-  if (!kept) wornGeometry.set(whole, (kept = new Map()));
-  let drawn = kept.get(key);
-  if (drawn) return drawn;
-  const triangles: number[] = [];
+  if (!kept) {
+    const runs: OutfitRun[] = [];
+    let run: OutfitRun | undefined;
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i), part = Math.round(parts.getX(a)), mask = kit?.getX(a) ?? 0;
+      if (!run || part !== run.part || mask !== run.mask) {
+        run = { start: i, end: i + 3, part, mask };
+        runs.push(run);
+      } else run.end = i + 3;
+    }
+    kept = { runs, outfits: new Map() };
+    wornGeometry.set(whole, kept);
+  }
+  const cached = kept.outfits.get(key);
+  if (cached) return cached;
   const torso = partIndex.get("torso")!, legs = partIndex.get("legs")!, tailoring = partIndex.get("tailoring")!;
   const covered = (hidden & (1 << partIndex.get("vest")!) ? 0 : underVest)
     | (hidden & (1 << partIndex.get("collar")!) ? 0 : underCollar)
@@ -329,10 +343,11 @@ export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = c
   const closedBomber = style === suits.nightflare && !!(covered & (underVest | underHarness));
   const openJacket = (style === suits.redline && !(covered & underVest)) || (style === suits.nightflare && !closedBomber);
   const torsoMask = openJacket ? style : 0;
-  for (let i = 0; i < index.count; i += 3) {
-    const a = index.getX(i), part = Math.round(parts.getX(a));
+  const visible: OutfitRun[] = [];
+  let count = 0;
+  for (const run of kept.runs) {
+    const { part, mask } = run;
     if (hidden & (1 << part)) continue;
-    const mask = kit?.getX(a);
     if (kit && part === torso) {
       if (mask !== torsoMask) continue;
     } else if (mask && mask !== headgear) {
@@ -343,20 +358,51 @@ export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = c
     } else if (kit && part === legs && style & fittedLegs) {
       continue; // The fitted trousers already cover this surface.
     }
-    triangles.push(a, index.getX(i + 1), index.getX(i + 2));
+    visible.push(run);
+    count += run.end - run.start;
   }
-  drawn = partOf(whole, triangles);
-  kept.set(key, drawn);
+  const triangles = index.array instanceof Uint32Array ? new Uint32Array(count) : new Uint16Array(count);
+  let offset = 0;
+  for (const { start, end } of visible) {
+    triangles.set(index.array.subarray(start, end), offset);
+    offset += end - start;
+  }
+  const drawn = partOf(whole, new T.BufferAttribute(triangles, 1));
+  kept.outfits.set(key, drawn);
   return drawn;
 }
 /** Some triangles of a mesh over its own vertices, both figures included. */
-export function partOf(whole: T.BufferGeometry, triangles: number[]) {
+export function partOf(whole: T.BufferGeometry, triangles: number[] | T.BufferAttribute | null) {
   const drawn = new T.BufferGeometry();
   for (const [name, attribute] of Object.entries(whole.attributes)) drawn.setAttribute(name, attribute);
   Object.assign(drawn.morphAttributes, whole.morphAttributes);
   drawn.morphTargetsRelative = whole.morphTargetsRelative;
   drawn.setIndex(triangles);
   return drawn;
+}
+const pilotSources = new WeakMap<T.BufferGeometry, T.BufferGeometry>();
+/** Three caches the morph texture by geometry. Give each live mesh one stable
+ * view, so changing its index never repacks the shapes or mutates the source.
+ * Return the full model for outfit filtering, including after a cockpit switch. */
+export function isolatePilotIndex(mesh: T.Mesh) {
+  const whole = mesh.geometry;
+  mesh.geometry = partOf(whole, whole.index);
+  pilotSources.set(mesh.geometry, whole);
+  return whole;
+}
+/** Release this figure's morph texture and vertex bindings. Three would
+ * otherwise delete the shared vertex and index buffers along with them. */
+export function disposePilotViews(figure: T.Object3D) {
+  figure.traverse((mesh) => {
+    if (!(mesh instanceof T.Mesh)) return;
+    const view: T.BufferGeometry = mesh.geometry;
+    const whole = pilotSources.get(view);
+    if (!whole) return;
+    mesh.geometry = whole;
+    view.setIndex(null);
+    view.attributes = {};
+    view.dispose();
+  });
 }
 export type PilotBody = Pick<Outfit, "figure" | "build" | "tailored" | "suit"> & { inSeat?: boolean; gear?: Pick<Outfit["gear"], "vest" | "harness" | "mask"> };
 /** The body in a cockpit. The cushion presses the seat and the backs of the thighs flat, as deep as the average man's,
@@ -916,11 +962,11 @@ export function dress(figure: T.Object3D) {
 export function wardrobe(figure: T.Object3D, body: () => PilotBody = currentOutfit) {
   const meshes: { mesh: T.Mesh; whole: T.BufferGeometry }[] = [];
   figure.traverse((node) => {
-    if (node instanceof T.Mesh) meshes.push({ mesh: node, whole: node.geometry });
+    if (node instanceof T.Mesh) meshes.push({ mesh: node, whole: isolatePilotIndex(node) });
   });
   return () => {
     for (const { mesh, whole } of meshes) {
-      mesh.geometry = wornOf(whole);
+      mesh.geometry.setIndex(wornOf(whole).index);
       shape(mesh, body());
       if (mesh.name === "Pilot_marks") mesh.visible = marksShown();
     }

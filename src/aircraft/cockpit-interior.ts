@@ -26,6 +26,32 @@ async function loadCabin(url: string) {
   return (await new GLTFLoader().loadAsync(url)).scene;
 }
 
+// Most of the view from the seat is beyond the exhaust lights' reach.
+// Three already flags zero light after attenuation, but still evaluates the BRDF.
+const localLights = T.ShaderChunk.lights_fragment_begin.replace(
+  "RE_Direct( directLight,",
+  "if ( directLight.visible ) RE_Direct( directLight,",
+);
+
+// Shared materials outlive an aircraft, so wrapping one twice would recompile it.
+const limited = new WeakSet<T.Material>();
+function limitPointLights(root: T.Object3D) {
+  root.traverse((node) => {
+    if (!(node instanceof T.Mesh)) return;
+    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
+      if (!(material instanceof T.MeshStandardMaterial) || limited.has(material)) continue;
+      limited.add(material);
+      const compile = material.onBeforeCompile;
+      const key = material.customProgramCacheKey();
+      material.onBeforeCompile = function (shader, renderer) {
+        compile.call(this, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", localLights);
+      };
+      material.customProgramCacheKey = () => key + "-local-lights";
+    }
+  });
+}
+
 /**
  * A detailed cockpit that lives beside the flight model. It loads the first time
  * the cockpit camera is used and costs nothing from any other view.
@@ -42,7 +68,10 @@ export class CockpitInterior<State> {
     private aircraft: T.Object3D,
     private driver: InteriorDriver<State>,
     private load: (url: string) => Promise<T.Object3D> = loadCabin,
-  ) {}
+  ) {
+    // Apply before shader warm-up, so entering the cabin never recompiles the airframe.
+    limitPointLights(aircraft);
+  }
   get active() {
     return this.wanted && this.cabin !== null;
   }
@@ -63,6 +92,7 @@ export class CockpitInterior<State> {
       node.receiveShadow = false;
     });
     this.driver.bind(cabin);
+    limitPointLights(cabin);
     this.findReplaced();
     this.carve();
     this.aircraft.add(cabin);

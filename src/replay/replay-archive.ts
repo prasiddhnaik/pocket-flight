@@ -1,22 +1,23 @@
 import type { ReplayFrame } from "../flight/game";
-import { decodeFrames, encodeFrame, type SavedReplay } from "./replay-data";
+import { ArchiveFrames, encodeFrame, type SavedReplay } from "./replay-data";
 import type { ReplayLibrary } from "./replay-library";
 
 export type ArchiveRequest = {
   id: number;
   replay: Omit<SavedReplay, "frames">;
-  json: string;
+  keep: number;
+  frames: string[];
   origin: number;
 };
 export type ArchiveReply = { id: number; error?: string };
 
-/**
- * Autosaves long flights without stalling the game. Each frame is encoded once,
- * when it is first saved; a worker parses, validates and stores the replay.
- * The stored record is identical to `ReplayLibrary.saveReplay` output.
- */
+type History = { length: number; at(index: number): ReplayFrame | undefined };
+
+/** Send only the new end of the ring. The worker still commits complete replays. */
 export class ReplayArchive {
-  private encoded = new WeakMap<ReplayFrame, string>();
+  private anchor?: ReplayFrame;
+  private recording?: string;
+  private inline = new ArchiveFrames();
   private worker: Worker | null | undefined;
   private pending = new Map<
     number,
@@ -30,38 +31,38 @@ export class ReplayArchive {
     if (!useWorker) this.worker = null;
   }
 
-  save(replay: Omit<SavedReplay, "frames">, frames: ReplayFrame[]) {
-    const json = `[${frames.map((f) => this.encode(f)).join(",")}]`;
-    const origin = frames[0]?.t ?? 0;
+  save(replay: Omit<SavedReplay, "frames">, history: History) {
     const worker = this.closing ? null : this.start();
-    if (!worker)
-      return this.library().saveReplay({
-        ...replay,
-        frames: decodeFrames(json, origin),
-      });
+    // The final frame can be replaced at the same timestamp. Everything through
+    // the penultimate frame is immutable until it falls off the front of the ring.
+    let keep = 0;
+    if (this.anchor && this.recording === replay.id) {
+      keep = history.length;
+      while (keep && history.at(keep - 1) !== this.anchor) keep--;
+    }
+    const frames: string[] = [];
+    for (let i = keep; i < history.length; i++) frames.push(encodeFrame(history.at(i)!));
+    const origin = history.length ? history.at(0)!.t : 0;
     const id = this.nextId++;
+    const data = { id, replay, keep, frames, origin };
+    if (worker) worker.postMessage(data satisfies ArchiveRequest);
+    this.anchor = history.length >= 2 ? history.at(history.length - 2) : undefined;
+    this.recording = replay.id;
+    if (!worker) return this.library().saveReplay({ ...replay, frames: this.inline.append(data) });
     return new Promise<void>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      worker.postMessage({ id, replay, json, origin } satisfies ArchiveRequest);
     });
   }
   /** Stop the worker once any save already in progress has finished. */
   dispose() {
     this.closing = true;
+    this.anchor = undefined;
     if (!this.pending.size) this.stop();
   }
   private closing = false;
   private stop() {
     this.worker?.terminate();
     this.worker = null;
-  }
-  private encode(frame: ReplayFrame) {
-    let text = this.encoded.get(frame);
-    if (text === undefined) {
-      text = encodeFrame(frame);
-      this.encoded.set(frame, text);
-    }
-    return text;
   }
   // Workers are unavailable in tests and some embedded browsers; save inline there.
   private start() {
@@ -83,6 +84,7 @@ export class ReplayArchive {
         event.preventDefault();
         worker.terminate();
         this.worker = null;
+        this.anchor = undefined;
         this.fail(new Error("Replay archive worker failed."));
       };
       return (this.worker = worker);

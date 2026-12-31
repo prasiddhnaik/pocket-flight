@@ -771,3 +771,22 @@ test("her fitted collar stays round the neck, clear of the chin, when she looks 
     expect(box.max.x - box.min.x).toBeWithin(0.13, 0.19);
   }
 });
+
+test("solving both arms before easing preserves every helper and caller-owned transform", async () => {
+  const { skeleton } = await figure();
+  const wrist = new T.Vector3(0.25, 0.95, -0.3);
+  const elbow = new T.Vector3(0.6, -0.7, 0.3);
+  const pose = (immediate: boolean) => {
+    skeleton.reset();
+    for (const side of ["L", "R"] as const) {
+      skeleton.reach("arm", side, wrist, elbow, immediate);
+      skeleton.hold(side, "stick", immediate);
+    }
+    if (!immediate) skeleton.ease();
+    return [...skeleton.bones.values()].map((bone) => skeleton.toRoot(bone));
+  };
+  const original = pose(true);
+  expect(pose(false)).toEqual(original);
+  skeleton.reset();
+  expect(skeleton.toRoot(skeleton.bone("hand_R"))).not.toEqual(original[[...skeleton.bones.keys()].indexOf("hand_R")]);
+});

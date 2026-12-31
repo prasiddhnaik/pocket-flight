@@ -242,7 +242,7 @@ export class Pilot {
       const ball = new T.Vector3(...pedal);
       if (this.seat.pedalsMove) ball.z -= sign * c.yaw * PEDAL_TRAVEL;
       const thigh = skeleton.bone(`thigh_${side}`), shin = skeleton.bone(`shin_${side}`);
-      skeleton.reach("leg", side, local(ball.add(ANKLE_FROM_BALL)), new T.Vector3(sign * 0.15, 1, -0.4));
+      skeleton.reach("leg", side, local(ball.add(ANKLE_FROM_BALL)), new T.Vector3(sign * 0.15, 1, -0.4), false);
       hips.push(skeleton.position(thigh));
       knees.push(skeleton.position(shin));
     });
@@ -278,9 +278,11 @@ export class Pilot {
         const moved = shoulder.clone().addScaledVector(wrist.clone().sub(shoulder).normalize(), Math.min(MAX_SHRUG, gap));
         skeleton.aim(clavicle, shoulder.sub(base), moved.sub(base));
       }
-      skeleton.reach("arm", side, wrist, new T.Vector3(sign * 0.6, -0.7, 0.3));
-      skeleton.hold(side, holdOf(side === "L" ? this.seat.left : this.seat.right));
+      skeleton.reach("arm", side, wrist, new T.Vector3(sign * 0.6, -0.7, 0.3), false);
+      skeleton.hold(side, holdOf(side === "L" ? this.seat.left : this.seat.right), false);
     }
+    // Sleeve and knee helpers depend on the finished pose only.
+    skeleton.ease();
     const head = skeleton.bone("head");
     this.eye.copy(this.eyeLocal).applyMatrix4(skeleton.toRoot(head));
     // From the seat the camera sits inside the helmet: the head, collar and hose fold away with the neck.

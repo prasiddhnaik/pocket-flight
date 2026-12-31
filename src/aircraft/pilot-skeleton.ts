@@ -151,6 +151,9 @@ export class PilotSkeleton {
   private readonly rest = new Map<string, T.Quaternion>();
   /** The way each limb bone runs, in its own frame. */
   private readonly length = new Map<string, T.Vector3>();
+  private readonly transform = new T.Matrix4();
+  private readonly translation = new T.Vector3();
+  private readonly scale = new T.Vector3();
   constructor(readonly root: T.Object3D) {
     root.traverse((node) => {
       if (node instanceof T.Bone) this.bones.set(node.name, node);
@@ -171,23 +174,23 @@ export class PilotSkeleton {
     return bone;
   }
   /** A node's transform relative to the root, from local matrices only. */
-  toRoot(node: T.Object3D) {
-    const m = node.matrix.clone();
+  toRoot(node: T.Object3D, m = new T.Matrix4()) {
+    m.copy(node.matrix);
     for (let p = node.parent; p && p !== this.root; p = p.parent) m.premultiply(p.matrix);
     return m;
   }
   position(node: T.Object3D) {
-    return new T.Vector3().setFromMatrixPosition(this.toRoot(node));
+    return new T.Vector3().setFromMatrixPosition(this.toRoot(node, this.transform));
   }
   rotation(node: T.Object3D) {
     const q = new T.Quaternion();
-    this.toRoot(node).decompose(new T.Vector3(), q, new T.Vector3());
+    this.toRoot(node, this.transform).decompose(this.translation, q, this.scale);
     return q;
   }
   /** Rotates a bone by q in the root's frame. */
   turn(bone: T.Bone, q: T.Quaternion) {
     const parent = bone.parent ? this.rotation(bone.parent) : new T.Quaternion();
-    bone.quaternion.copy(parent.clone().invert().multiply(q).multiply(this.rotation(bone)));
+    bone.quaternion.copy(parent.invert().multiply(q).multiply(this.rotation(bone)));
     bone.updateMatrix();
   }
   aim(bone: T.Bone, from: T.Vector3, to: T.Vector3) {
@@ -253,7 +256,7 @@ export class PilotSkeleton {
       }
   }
   /** Two-bone reach: the wrist or ankle goes to `target`, the elbow or knee bends towards `pole`. Out of range, the limb straightens towards it. */
-  reach(limb: "arm" | "leg", side: Side, target: T.Vector3, pole: T.Vector3) {
+  reach(limb: "arm" | "leg", side: Side, target: T.Vector3, pole: T.Vector3, ease = true) {
     const [top, middle, tip] = limb === "arm" ? (["upperarm", "forearm", "hand"] as const) : (["thigh", "shin", "foot"] as const);
     const upper = this.bone(`${top}_${side}`), lower = this.bone(`${middle}_${side}`), end = this.bone(`${tip}_${side}`);
     const l1 = this.lengths[top], l2 = this.lengths[middle], a = this.position(upper);
@@ -272,19 +275,19 @@ export class PilotSkeleton {
     }
     const reached = a.clone().addScaledVector(dir, d);
     this.aim(lower, this.position(end).sub(joint), reached.sub(joint));
-    this.ease();
+    if (ease) this.ease();
   }
   /** Points a hand along its grip, whatever the forearm is doing. */
-  hold(side: Side, name: HoldName) {
+  hold(side: Side, name: HoldName, ease = true) {
     const { fingers, palm } = holds[name], flip = side === "L";
-    this.orient(side, mirrored(fingers, flip), mirrored(palm, flip));
+    this.orient(side, mirrored(fingers, flip), mirrored(palm, flip), ease);
   }
   /** Turns a hand so its fingers point and its palm faces the given ways. */
-  orient(side: Side, fingers: T.Vector3, palm: T.Vector3) {
+  orient(side: Side, fingers: T.Vector3, palm: T.Vector3, ease = true) {
     const bone = this.bone(`hand_${side}`);
     const target = handFrame(fingers, palm).multiply(handFrame(...restHand(side)).invert()).multiply(this.rest.get(bone.name)!);
     this.turn(bone, target.multiply(this.rotation(bone).invert()));
-    this.ease();
+    if (ease) this.ease();
   }
   /** Closes the fingers round a grip. */
   close(side: Side, name: HoldName) {

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { Quaternion, Vector3 } from "three";
+import { Matrix3, Quaternion, Vector3 } from "three";
 import { ObstacleIndex } from "../src/flight/obstacle-index";
 import { sweepAirframe } from "../src/flight/collision";
+import { pointVelocity, solveWheelContacts } from "../src/flight/wheel-contact";
 import { FlightPhysics } from "../src/flight/physics";
 import type { Obstacle } from "../src/world/world";
 
@@ -133,4 +134,37 @@ test.each([
     expect(indexed.damage).toEqual(exhaustive.damage);
     expect(indexed.events).toEqual(exhaustive.events);
   }
+});
+
+test("later sweeps cannot overwrite an earlier impact or its inputs", () => {
+  const start = new Vector3(-10, 150, 0);
+  const end = new Vector3(10, 150, 0);
+  const probe = { center: new Vector3(), radius: 1, part: "body" as const };
+  const rotation = new Quaternion();
+  const obstacle = { x: 0, z: 0, y: 200, radius: 5, label: "tree" };
+  const hit = sweepAirframe(start, rotation, end, rotation, [probe], [obstacle])!;
+  sweepAirframe(end, rotation, start, rotation, [probe], [obstacle]);
+  expect(hit.point.toArray()).toEqual([-5, 150, 0]);
+  expect(hit.normal.toArray()).toEqual([-1, 0, 0]);
+  expect(start.x).toBe(-10);
+  expect(end.x).toBe(10);
+  expect(probe.center.lengthSq()).toBe(0);
+});
+
+test("wheel impulses leave previously returned velocities and contacts intact", () => {
+  const body = {
+    position: new Vector3(-260, 9, 260), quaternion: new Quaternion(),
+    velocity: new Vector3(2, -3, 1), angularVelocity: new Vector3(0, 0, 0),
+    mass: 850, cg: new Vector3(), inverseInertia: new Matrix3().multiplyScalar(0.001),
+  };
+  const before = pointVelocity(body, new Vector3());
+  const solve = () => solveWheelContacts(body, "finch", 1, 0, true, 0, 1 / 60);
+  const contacts = solve();
+  expect(contacts.length).toBeGreaterThan(0);
+  const initial = JSON.stringify(contacts);
+  body.position.x += 5;
+  body.velocity.set(1, -4, 7);
+  solve();
+  expect(before.toArray()).toEqual([2, -3, 1]);
+  expect(JSON.stringify(contacts)).toBe(initial);
 });

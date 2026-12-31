@@ -1,5 +1,16 @@
 import * as T from "three";
+import type { AircraftId } from "./aircraft";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+
+/** Rigid airframes with a second index for large meshes. Keep these meshes intact when batching. */
+export const farAirframes: Partial<Record<AircraftId, string>> = {
+  f15c: "f15c-eagle",
+  heron: "heron-ut9",
+  peregrine: "peregrine-hx27",
+  tern: "tern-27",
+  tomcat: "tomcat-205",
+};
+export const FAR_MIN_TRIANGLES = 5000;
 
 /** One mesh's distant triangles over its own vertices. `source` is the full index length they were made from. */
 export type FarMesh = { name: string; source: number; index: Uint32Array };

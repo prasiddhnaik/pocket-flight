@@ -1,6 +1,8 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { AircraftModel } from "./aircraft";
+import { FAR_MIN_TRIANGLES, farAirframes } from "./far-model";
+import { F15CEffects } from "./f15c/effects";
 import { AureliaEffects } from "./aurelia/aurelia-effects";
 
 /** Stops parts too small to fill one shadow-map texel from being drawn into the map. */
@@ -92,16 +94,30 @@ function flipFaces(geometry: T.BufferGeometry) {
 
 const AURELIA_MOVING = /^(Aileron|Elevator|Flap|Fan|Rudder|Nose_steering|Nose_wheel|Main_wheel|Wing_|LandingGear|Display_|Canopy)/;
 
-/** Cuts the Aurelia's draws for flight. Tools that inspect parts by name load the model without this. */
-export function batchAircraft(aircraft: Pick<AircraftModel, "id" | "effects" | "cockpit" | "group" | "wings" | "gear">) {
-  if (aircraft.id !== "aurelia") return 0;
-  const { effects, cockpit, group } = aircraft;
+const JET_MOVING = /^(Aileron_|Elevator_|Rudder|Canard_|Flap_|Compressor_|Canopy|Nose_|Main_)/;
+
+/** Tools that inspect parts by name load the model without this flight-only pass. */
+export function batchAircraft(aircraft: Pick<AircraftModel, "id" | "effects" | "cockpit" | "group" | "wings" | "gear" | "controls" | "propeller">) {
+  const { id, effects, cockpit, group, propeller } = aircraft;
+  if (id === "tern" || id === "tomcat") return 0;
   const names = new Set([...(cockpit?.replaces ?? []), ...(effects instanceof AureliaEffects ? effects.animatedNodes : [])]);
-  // Merged parts stay inside the loaded model, where the detailed cockpit cuts away the old cabin.
-  const anchors = new Set<T.Object3D>([...group.children, ...aircraft.wings, aircraft.gear]);
-  group.traverse((node) => {
-    // Glazing and deck parts keep their names: the cockpit carve looks them up.
-    if (AURELIA_MOVING.test(node.name) || names.has(node.name) || cockpit?.carve?.keep.test(node.name)) anchors.add(node);
+  // Keep batches inside the loaded model for cockpit carving, away from the separately loaded pilot.
+  const scene = group.children[0];
+  const anchors = new Set<T.Object3D>([...aircraft.wings, aircraft.gear, propeller, ...aircraft.controls.values()]);
+  if (effects instanceof F15CEffects) {
+    effects.mechanisms.powerplant.batchNozzles();
+    for (const node of effects.mechanisms.getMovingRoots()) anchors.add(node);
+    for (const part of effects.mechanisms.powerplant.rotor.children) anchors.add(part);
+  }
+  const farThreshold = id === "stormbird" ? 2000 : farAirframes[id] ? FAR_MIN_TRIANGLES : Infinity;
+  scene.traverse((node) => {
+    const name = String(node.userData.name ?? node.name);
+    if (names.has(name) || names.has(node.name) || cockpit?.carve?.keep.test(name) ||
+        node.userData.cockpitDisplay || node.userData.weaponStore || node.userData.hardpoint ||
+        (id === "aurelia" && AURELIA_MOVING.test(node.name)) ||
+        (id === "f15c" && /^(Wing_fixed_|(?:Aileron|Flap)_.*_skin)/.test(node.name)) ||
+        ((id === "stormbird" || id === "peregrine") && JET_MOVING.test(node.name)) ||
+        (node instanceof T.Mesh && node.geometry.index?.count >= 3 * farThreshold)) anchors.add(node);
   });
-  return mergeStaticParts(group, anchors);
+  return mergeStaticParts(scene, anchors);
 }

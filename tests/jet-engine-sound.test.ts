@@ -69,3 +69,11 @@ test("burner crackle is sparse pops, not continuous hiss", () => {
   expect(quiet / crackle.length).toBeGreaterThan(.3);
   expect(crackle.reduce((a, b) => Math.max(a, Math.abs(b)), 0)).toBeLessThanOrEqual(1);
 });
+
+test("in-place normalization preserves the seeded brown noise samples", () => {
+  let seed = 1;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  expect(loopedBrownNoise(8, 2, random)).toEqual(new Float32Array([
+    -0.68355799, -0.50100714, -0.45886409, -0.482234, -0.44712937, -0.65835106, -1, -0.84038305,
+  ]));
+});

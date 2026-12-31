@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as T from "three";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
-import { FarParts, farGeometry, looksFar, nearOf, unpackFarModel } from "../src/aircraft/far-model";
+import { FarParts, farAirframes, farGeometry, looksFar, nearOf, unpackFarModel } from "../src/aircraft/far-model";
 import { partOf } from "../src/aircraft/pilot-outfit";
 
 const asset = (path: string) => new URL(`../public/assets/${path}`, import.meta.url);
@@ -33,6 +33,33 @@ test.each([
   expect(kept / whole).toBeLessThan(share);
   expect(kept).toBeGreaterThan(0);
 }, 30_000);
+
+test.each(Object.entries(farAirframes))("%s distant meshes match the rigid airframe", async (_, name) => {
+  const [{ scene }, model] = await Promise.all([loadGeometryOnly(asset(name + ".glb"), true), far(name + "-far.bin")]);
+  const parts = new FarParts(scene, model);
+  expect(model.error).toBeLessThanOrEqual(0.01);
+  expect(parts.count).toBeGreaterThan(0);
+  expect(parts.count).toBe(model.meshes.size);
+  for (const { name, source, index } of model.meshes.values()) {
+    const mesh = scene.getObjectByName(name) as T.Mesh;
+    expect(mesh).not.toBeInstanceOf(T.SkinnedMesh);
+    expect(index.length).toBeGreaterThan(0);
+    expect(index.length).toBeLessThan(source);
+    const count = mesh.geometry.attributes.position.count;
+    expect(index.every(vertex => vertex < count)).toBe(true);
+    // Quantized airframes store positions in local units. Measure the silhouette in metres.
+    const bounds = (indices: ArrayLike<number>) => {
+      const box = new T.Box3(), point = new T.Vector3();
+      for (let i = 0; i < indices.length; i++)
+        box.expandByPoint(point.fromBufferAttribute(mesh.geometry.attributes.position, indices[i]).applyMatrix4(mesh.matrixWorld));
+      return box;
+    };
+    const near = bounds(mesh.geometry.index!.array), far = bounds(index);
+    expect(near.min.distanceTo(far.min)).toBeLessThan(0.01);
+    expect(near.max.distanceTo(far.max)).toBeLessThan(0.01);
+  }
+  parts.dispose();
+});
 
 test("every simplified pilot triangle stays inside one outfit part", async () => {
   const [{ scene }, model] = await Promise.all([loadGeometryOnly(asset("pilot/fighter-pilot.glb"), true), far("pilot/fighter-pilot-far.bin")]);

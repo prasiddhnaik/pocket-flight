@@ -10,7 +10,7 @@ import type { FinchVariant } from "../aircraft/finch/attack";
 import { initialJetInput } from "../aircraft/jet-effects";
 import { makeAircraft } from "../aircraft/aircraft";
 import { batchAircraft, trimShadowCasters } from "../aircraft/draw-batches";
-import { FarParts, loadFarModel, type FarModel } from "../aircraft/far-model";
+import { FarParts, farAirframes, loadFarModel, type FarModel } from "../aircraft/far-model";
 import { PILOT_FAR_URL } from "../aircraft/pilot";
 import { STORMBIRD_FAR_URL } from "../aircraft/stormbird/stormbird-config";
 import { FlightPhysics } from "./physics";
@@ -92,7 +92,7 @@ export class PocketFlight {
   private recordingPaint = 0;
   private recordingVariant: FinchVariant = "trainer";
   private paintIndex = 0;
-  private savedStamp = "";
+  private savedFrame: ReplayFrame | null = null;
   private nextArchive = 10;
   private suspended = false;
   private archive = new ReplayArchive(() => this.replayLibrary);
@@ -271,12 +271,13 @@ export class PocketFlight {
     };
   }
   async archiveReplay() {
-    const stamp = `${this.recordingId}:${this.replay.duration}:${this.replay.length}`;
-    if (stamp === this.savedStamp) return this.recordingId;
     const replay = this.savedReplayDetails();
     if (!replay) return null;
-    await this.archive.save(replay, this.replay.toArray());
-    if (replay.id === this.recordingId) this.savedStamp = stamp;
+    // A full ring can advance without changing its length or duration.
+    const last = this.replay.at(this.replay.length - 1);
+    if (last === this.savedFrame) return this.recordingId;
+    await this.archive.save(replay, this.replay);
+    if (replay.id === this.recordingId) this.savedFrame = last;
     return replay.id;
   }
   private archiveQuietly() {
@@ -368,8 +369,10 @@ export class PocketFlight {
     // The full models draw until these arrive, and still do if they fail.
     const skipped = (error: unknown) => console.warn("Distant models are unavailable", error);
     if (aircraft.pilot && !this.farPilot) loadFarModel(PILOT_FAR_URL).then((model) => { this.farPilot = model; }, skipped);
-    if (aircraft.id === "stormbird")
-      loadFarModel(STORMBIRD_FAR_URL).then((model) => {
+    const asset = farAirframes[aircraft.id];
+    const url = asset ? `/assets/${asset}-far.bin` : aircraft.id === "stormbird" ? STORMBIRD_FAR_URL : null;
+    if (url)
+      loadFarModel(url).then((model) => {
         if (this.aircraft === aircraft && !this.disposed) this.farParts = new FarParts(aircraft.group, model);
       }, skipped);
   }
@@ -483,7 +486,7 @@ export class PocketFlight {
     this.recordingPaint = this.paintIndex;
     this.recordingVariant = this.aircraft.variant;
     this.nextArchive = 10;
-    this.savedStamp = "";
+    this.savedFrame = null;
     this.replayVideo.reset();
     this.replayLive = this.replaySample = null;
     this.mission = flightRoute(mission, this.aircraft.id);

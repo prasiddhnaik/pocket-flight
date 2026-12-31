@@ -16,10 +16,13 @@ export type ContactBody = {
   cg: Vector3;
   inverseInertia: Matrix3;
 };
-export function pointVelocity(body: ContactBody, point: Vector3) {
-  const r = point.clone().sub(body.cg);
-  return body.angularVelocity
-    .clone()
+// Private scratch for the ten impulse iterations. Returned contacts own their vectors.
+const offset = new Vector3(), local = new Vector3(), torque = new Vector3();
+const inverse = new Quaternion(), velocity = new Vector3(), impulseVector = new Vector3();
+
+export function pointVelocity(body: ContactBody, point: Vector3, out = new Vector3()) {
+  const r = offset.subVectors(point, body.cg);
+  return out.copy(body.angularVelocity)
     .cross(r)
     .applyQuaternion(body.quaternion)
     .add(body.velocity);
@@ -30,11 +33,9 @@ export function applyContactImpulse(
   impulse: Vector3,
 ) {
   body.velocity.addScaledVector(impulse, 1 / body.mass);
-  const local = impulse
-    .clone()
-    .applyQuaternion(body.quaternion.clone().invert());
+  local.copy(impulse).applyQuaternion(inverse.copy(body.quaternion).invert());
   body.angularVelocity.add(
-    point.clone().sub(body.cg).cross(local).applyMatrix3(body.inverseInertia),
+    offset.subVectors(point, body.cg).cross(local).applyMatrix3(body.inverseInertia),
   );
 }
 export function inverseContactMass(
@@ -42,13 +43,11 @@ export function inverseContactMass(
   point: Vector3,
   direction: Vector3,
 ) {
-  const local = direction
-    .clone()
-    .applyQuaternion(body.quaternion.clone().invert());
-  const r = point.clone().sub(body.cg);
+  local.copy(direction).applyQuaternion(inverse.copy(body.quaternion).invert());
+  const r = offset.subVectors(point, body.cg);
   return (
     1 / body.mass +
-    r.clone().cross(local).applyMatrix3(body.inverseInertia).cross(r).dot(local)
+    torque.copy(r).cross(local).applyMatrix3(body.inverseInertia).cross(r).dot(local)
   );
 }
 export function terrainNormal(x: number, z: number) {
@@ -133,14 +132,14 @@ export function solveWheelContacts(
     // the surface. Position recovery is separate from kinetic impulses.
     if (
       gap >
-      Math.max(0.06, pointVelocity(body, pose.center).length() * dt + 0.02)
+      Math.max(0.06, pointVelocity(body, pose.center, velocity).length() * dt + 0.02)
     )
       continue;
     const point = world
       .clone()
       .sub(body.position)
       .applyQuaternion(body.quaternion.clone().invert());
-    const normalSpeed = pointVelocity(body, point).dot(normal);
+    const normalSpeed = pointVelocity(body, point, velocity).dot(normal);
     if (gap > 0.025 && gap + normalSpeed * dt > 0.025) continue;
     const nose = pose.center.z < -1;
     const forward = new Vector3(
@@ -162,6 +161,10 @@ export function solveWheelContacts(
       water: surface.water,
       forward,
       lateral,
+      // The impulses change velocity only, so effective masses stay fixed.
+      normalMass: inverseContactMass(body, point, normal),
+      forwardMass: inverseContactMass(body, point, forward),
+      lateralMass: inverseContactMass(body, point, lateral),
       normalImpulse: 0,
       forwardImpulse: 0,
       lateralImpulse: 0,
@@ -173,16 +176,16 @@ export function solveWheelContacts(
   }
   for (let iteration = 0; iteration < 10; iteration++) {
     for (const c of contacts) {
-      const speed = pointVelocity(body, c.point).dot(c.normal);
+      const speed = pointVelocity(body, c.point, velocity).dot(c.normal);
       const next = Math.max(
         0,
         c.normalImpulse -
-          (speed + c.bias) / inverseContactMass(body, c.point, c.normal),
+          (speed + c.bias) / c.normalMass,
       );
       applyContactImpulse(
         body,
         c.point,
-        c.normal.clone().multiplyScalar(next - c.normalImpulse),
+        impulseVector.copy(c.normal).multiplyScalar(next - c.normalImpulse),
       );
       c.normalImpulse = next;
       for (const axis of ["forward", "lateral"] as const) {
@@ -190,13 +193,13 @@ export function solveWheelContacts(
         const limit =
           c.normalImpulse * (axis === "forward" ? c.rolling : c.traction);
         const change =
-          -pointVelocity(body, c.point).dot(c[axis]) /
-          inverseContactMass(body, c.point, c[axis]);
+          -pointVelocity(body, c.point, velocity).dot(c[axis]) /
+          (axis === "forward" ? c.forwardMass : c.lateralMass);
         const impulse = Math.max(-limit, Math.min(limit, c[key] + change));
         applyContactImpulse(
           body,
           c.point,
-          c[axis].clone().multiplyScalar(impulse - c[key]),
+          impulseVector.copy(c[axis]).multiplyScalar(impulse - c[key]),
         );
         c[key] = impulse;
       }
@@ -210,8 +213,7 @@ export function solveWheelContacts(
         applyContactImpulse(
           body,
           c.point,
-          c.forward
-            .clone()
+          impulseVector.copy(c.forward)
             .multiplyScalar(forward - c.forwardImpulse)
             .addScaledVector(c.lateral, lateral - c.lateralImpulse),
         );

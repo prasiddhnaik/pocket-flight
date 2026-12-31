@@ -1,4 +1,5 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Group, MathUtils, Mesh, MeshStandardMaterial, Object3D } from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { F15C_MUZZLE } from "../../flight/cannon";
 import { F15C_NOZZLE } from "./design";
 import { gunBlur, gunCurves, gunShake, type GunCurves } from "./gun-spool";
@@ -26,6 +27,7 @@ export class F15CPowerplantRig {
   readonly rotor = new Group();
   readonly movingRoots: Object3D[] = [];
   private nozzles: NozzleMesh[] = [];
+  private batches: { mesh: Mesh; parts: NozzleMesh[] }[] = [];
   private rotorParents: { mesh: Object3D; parent: Object3D }[] = [];
   private blurParts: { mesh: Mesh; material: MeshStandardMaterial; original: MeshStandardMaterial }[] = [];
   private throat = NaN;
@@ -77,6 +79,47 @@ export class F15CPowerplantRig {
     }
     this.apply(0, 0, 0);
   }
+  /** In flight the petals share draws. Each actuator still writes its own slice of the buffers. */
+  batchNozzles() {
+    if (this.batches.length) return;
+    const groups = new Map<string, NozzleMesh[]>();
+    for (const part of this.nozzles) {
+      const { mesh } = part;
+      // The inspection view measures each exit ring by name.
+      if (!mesh.parent || !mesh.visible || mesh.children.length || mesh.name.startsWith("Nozzle_exit_") || Array.isArray(mesh.material) || mesh.material.transparent) continue;
+      mesh.updateMatrix();
+      const key = [mesh.parent.id, mesh.material.uuid, mesh.castShadow, mesh.receiveShadow, mesh.renderOrder, mesh.frustumCulled, mesh.matrix.elements].join("|");
+      const group = groups.get(key) ?? [];
+      group.push(part);
+      groups.set(key, group);
+    }
+    for (const parts of groups.values()) {
+      if (parts.length < 2) continue;
+      const geometry = mergeGeometries(parts.map(part => part.geometry));
+      if (!geometry) continue;
+      const first = parts[0].mesh;
+      const batch = first.clone(false);
+      batch.name = "Nozzle petals and linkages";
+      batch.onBeforeRender = first.onBeforeRender;
+      batch.geometry = geometry;
+      geometry.computeBoundingSphere();
+      geometry.boundingSphere!.radius += .036;
+      for (const [key, name] of [["positions", "position"], ["normals", "normal"]] as const) {
+        const attribute = geometry.getAttribute(name) as BufferAttribute;
+        attribute.setUsage(DynamicDrawUsage);
+        let offset = 0;
+        for (const part of parts) {
+          const length = part[key].array.length;
+          part[key].array = attribute.array.subarray(offset, offset + length);
+          offset += length;
+        }
+      }
+      first.parent!.add(batch);
+      this.batches.push({ mesh: batch, parts });
+      this.movingRoots.push(batch);
+      for (const { mesh } of parts) mesh.removeFromParent();
+    }
+  }
   apply(power: number, burner: number, gunAngle: number, gunSpeed = 0) {
     this.rotor.rotation.z = -gunAngle;
     const blur = gunBlur(gunSpeed);
@@ -111,8 +154,17 @@ export class F15CPowerplantRig {
       }
       positions.needsUpdate = true; normals.needsUpdate = true;
     }
+    for (const { mesh: { geometry } } of this.batches) {
+      geometry.attributes.position.needsUpdate = geometry.attributes.normal.needsUpdate = true;
+    }
   }
   dispose() {
+    for (const { mesh, parts } of this.batches) {
+      mesh.parent?.add(...parts.map(part => part.mesh));
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+    this.batches = [];
     for (const { mesh, original, geometry } of this.nozzles) { mesh.geometry = original; geometry.dispose(); }
     this.rotor.rotation.set(0, 0, 0);
     this.rotor.updateWorldMatrix(true, true);

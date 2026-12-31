@@ -493,6 +493,9 @@ for (int i = 0; i < ${MAX_DECALS}; i++) {
   if (i >= decalCount) break;
   vec4 a = decalA[i];
   vec4 b = decalB[i];
+  // Both mirrored projections fit inside this cube. Pad for rounding at the UV edges.
+  vec3 offset = abs(vec3(abs(vSkinPos.x) - abs(a.x), vSkinPos.yz - a.yz));
+  if (max(max(offset.x, offset.y), offset.z) > max(max(b.x, b.y) * 0.5, b.z) + 0.00001) continue;
   float face = floor(a.w + 0.5);
   float sideMode = b.w >= 100.0 ? 1.0 : b.w >= 50.0 ? -1.0 : 0.0;
   float slot = mod(b.w, 50.0);

@@ -52,8 +52,10 @@ export function loopedBrownNoise(length: number, fade: number, random = Math.ran
     const mix = i / fade;
     noise[i] = raw[i] * mix + raw[length + i] * (1 - mix);
   }
-  const peak = noise.reduce((a, b) => Math.max(a, Math.abs(b)), 1e-6);
-  return noise.map((sample) => sample / peak);
+  let peak = 1e-6;
+  for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(noise[i]));
+  for (let i = 0; i < length; i++) noise[i] /= peak;
+  return noise;
 }
 
 /** Separate short pops at random times; some are much louder, as in a real burner. */

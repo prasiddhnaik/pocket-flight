@@ -201,6 +201,38 @@ describe("the interior at runtime", () => {
     });
     return { aircraft, cabin, interior, loads: () => loads };
   };
+  test("skips only dark point lights and keeps the airframe shader through camera changes", async () => {
+    const aircraft = fakeAircraft();
+    const cabin = fakeCabin();
+    const skin = new T.MeshPhysicalMaterial();
+    skin.onBeforeCompile = (shader) => { shader.fragmentShader = "// paint\n" + shader.fragmentShader; };
+    skin.customProgramCacheKey = () => "paint";
+    const panel = new T.MeshStandardMaterial();
+    const screen = new T.MeshBasicMaterial();
+    const screenKey = screen.customProgramCacheKey();
+    aircraft.scene.add(new T.Mesh(new T.BoxGeometry(), [skin, skin]));
+    cabin.add(new T.Mesh(new T.BoxGeometry(), panel), new T.Mesh(new T.PlaneGeometry(), screen));
+    const interior = new CockpitInterior(aircraft.scene, cockpitDriver(f15c, { screens: false }), async () => cabin);
+    const warmKey = skin.customProgramCacheKey();
+    expect(warmKey).not.toBe("paint");
+    new CockpitInterior(aircraft.scene, cockpitDriver(f15c, { screens: false }), async () => cabin);
+    expect(skin.customProgramCacheKey()).toBe(warmKey);
+    interior.setActive(true);
+    await interior.loaded;
+    interior.setActive(false);
+    expect(skin.customProgramCacheKey()).toBe(warmKey);
+    expect(panel.customProgramCacheKey()).not.toBe(warmKey);
+    expect(screen.customProgramCacheKey()).toBe(screenKey);
+    for (const material of [skin, panel]) {
+      const shader = { ...T.ShaderLib.physical, uniforms: {} } as T.WebGLProgramParametersWithUniforms;
+      material.onBeforeCompile(shader, {} as T.WebGLRenderer);
+      const fragment = shader.fragmentShader;
+      if (material === skin) expect(fragment.startsWith("// paint\n")).toBe(true);
+      const point = fragment.slice(fragment.indexOf("getPointLightInfo("), fragment.indexOf("getSpotLightInfo("));
+      expect(point).toContain("if ( directLight.visible ) RE_Direct(");
+      expect(fragment.match(/if \( directLight.visible \) RE_Direct\(/g)).toHaveLength(1);
+    }
+  });
   test("does not load until the cockpit camera is used", async () => {
     const { loads, interior } = make();
     expect(loads()).toBe(0);

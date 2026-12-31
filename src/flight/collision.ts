@@ -14,6 +14,8 @@ export type SweptImpact = {
   penetration?: number;
 };
 
+const travel = new Vector3();
+
 // Exact segment vs expanded vertical cylinder (the world's scenery proxy).
 function cylinderEntry(
   a: Vector3,
@@ -21,7 +23,7 @@ function cylinderEntry(
   obstacle: Obstacle,
   radius: number,
 ) {
-  const delta = b.clone().sub(a),
+  const delta = travel.subVectors(b, a),
     x = a.x - obstacle.x,
     z = a.z - obstacle.z;
   const r = obstacle.radius + radius,
@@ -68,6 +70,30 @@ function cylinderEntry(
   return { fraction: lo, normal, penetration };
 }
 
+// Scratch for a synchronous sweep. Only the winning point and normal escape.
+const maxSegments = 32;
+const positions = Array.from({ length: maxSegments + 1 }, () => new Vector3());
+const rotations = Array.from({ length: maxSegments + 1 }, () => new Quaternion());
+const a = new Vector3(), b = new Vector3(), sample = new Vector3();
+
+function clearance(start: Vector3, end: Vector3, radius: number, t: number) {
+  sample.copy(start).lerp(end, t);
+  return sample.y - radius - groundHeight(sample.x, sample.z);
+}
+
+// A midpoint sample limits tunnelling over slopes. Bisect the first contact.
+function terrainEntry(start: Vector3, end: Vector3, radius: number) {
+  if (clearance(start, end, radius, 0) <= 0) return 0;
+  let lo = 0, hi = clearance(start, end, radius, 0.5) <= 0 ? 0.5 : 1;
+  if (hi === 1 && clearance(start, end, radius, 1) > 0) return null;
+  for (let j = 0; j < 10; j++) {
+    const middle = (lo + hi) / 2;
+    if (clearance(start, end, radius, middle) > 0) lo = middle;
+    else hi = middle;
+  }
+  return hi;
+}
+
 export function sweepAirframe(
   start: Vector3,
   startQ: Quaternion,
@@ -80,13 +106,14 @@ export function sweepAirframe(
   const segments = Math.max(
     1,
     Math.min(
-      32,
+      maxSegments,
       Math.max(Math.ceil(angle / 0.08), Math.ceil(start.distanceTo(end) / 1.5)),
     ),
   );
   let hit: SweptImpact | null = null;
   // Broad phase includes the entire rotating aircraft, not just its origin.
-  const reach = Math.max(...probes.map((p) => p.center.length() + p.radius));
+  let reach = 0;
+  for (const probe of probes) reach = Math.max(reach, probe.center.length() + probe.radius);
   const candidates = obstacles instanceof ObstacleIndex
     ? obstacles.query(Math.min(start.x, end.x) - reach, Math.max(start.x, end.x) + reach,
         Math.min(start.z, end.z) - reach, Math.max(start.z, end.z) + reach)
@@ -99,65 +126,45 @@ export function sweepAirframe(
       o.z <= Math.max(start.z, end.z) + reach + o.radius &&
       Math.min(start.y, end.y) - reach < o.y,
   );
-  const terrainRelevant = Math.min(start.y, end.y) - reach <= maximumGroundHeight(
+  const ceiling = maximumGroundHeight(
     Math.min(start.x, end.x) - reach, Math.max(start.x, end.x) + reach,
     Math.min(start.z, end.z) - reach, Math.max(start.z, end.z) + reach,
   );
+  const terrainRelevant = Math.min(start.y, end.y) - reach <= ceiling;
   if (!nearby.length && !terrainRelevant) return null;
+
+  // Interpolate the aircraft once per segment. Process probes in source order
+  // so an exact tie still selects the same impact.
+  for (let i = 1; i <= segments; i++) {
+    rotations[i].copy(startQ).slerp(endQ, i / segments);
+    positions[i].copy(start).lerp(end, i / segments);
+  }
+  const sagitta = 1 - Math.cos(angle / segments / 2);
+  const record = (probe: ContactProbe, i: number, fraction: number, normal: Vector3, obstacle?: string, penetration = 0) => {
+    const total = (i - 1 + fraction) / segments;
+    if (hit && total >= hit.fraction) return;
+    const point = a.clone().lerp(b, fraction).addScaledVector(normal, -probe.radius);
+    hit = { fraction: total, point, normal, probe, obstacle, penetration };
+  };
   for (const probe of probes) {
-    let a = probe.center.clone().applyQuaternion(startQ).add(start);
+    const terrain = terrainRelevant && probe.terrain !== false;
+    if (!terrain && !nearby.length) continue;
+    a.copy(probe.center).applyQuaternion(startQ).add(start);
+    const radius = probe.radius + probe.center.length() * sagitta;
     for (let i = 1; i <= segments; i++) {
-      const q = startQ.clone().slerp(endQ, i / segments);
-      const b = probe.center
-        .clone()
-        .applyQuaternion(q)
-        .add(start.clone().lerp(end, i / segments));
-      // Rotation follows an arc; the sagitta padding covers its chord error.
-      const padding =
-        probe.center.length() * (1 - Math.cos(angle / segments / 2));
-      const radius = probe.radius + padding;
-      const record = (
-        fraction: number,
-        normal: Vector3,
-        obstacle?: string,
-        penetration = 0,
-      ) => {
-        const total = (i - 1 + fraction) / segments;
-        if (hit && total >= hit.fraction) return;
-        const point = a
-          .clone()
-          .lerp(b, fraction)
-          .addScaledVector(normal, -probe.radius);
-        hit = { fraction: total, point, normal, probe, obstacle, penetration };
-      };
+      b.copy(probe.center).applyQuaternion(rotations[i]).add(positions[i]);
       for (const o of nearby) {
         const entry = cylinderEntry(a, b, o, radius);
-        if (entry)
-          record(entry.fraction, entry.normal, o.label, entry.penetration);
+        if (entry) record(probe, i, entry.fraction, entry.normal, o.label, entry.penetration);
       }
-      // Terrain proxy follows the paved/terrain ground function used by wheels.
-      // Intermediate samples limit tunnelling over slopes; bisection finds TOI.
-      const clearance = (t: number) => {
-        const p = a.clone().lerp(b, t);
-        return p.y - radius - groundHeight(p.x, p.z);
-      };
-      if (probe.terrain === false || !terrainRelevant) {
-        a = b;
-        continue;
-      }
-      if (clearance(0) <= 0) record(0, terrainNormal(a.x, a.z));
-      else if (clearance(0.5) <= 0 || clearance(1) <= 0) {
-        let lo = 0,
-          hi = clearance(0.5) <= 0 ? 0.5 : 1;
-        for (let j = 0; j < 10; j++) {
-          const middle = (lo + hi) / 2;
-          if (clearance(middle) > 0) lo = middle;
-          else hi = middle;
+      if (terrain && Math.min(a.y, b.y) - radius <= ceiling) {
+        const t = terrainEntry(a, b, radius);
+        if (t !== null) {
+          sample.copy(a).lerp(b, t);
+          record(probe, i, t, terrainNormal(sample.x, sample.z));
         }
-        const p = a.clone().lerp(b, hi);
-        record(hi, terrainNormal(p.x, p.z));
       }
-      a = b;
+      a.copy(b);
     }
   }
   return hit;

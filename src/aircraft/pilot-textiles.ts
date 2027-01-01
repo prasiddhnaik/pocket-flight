@@ -1,5 +1,5 @@
 import rig from "./pilot-rig.json";
-import { suits, trim } from "./pilot-suits";
+import { sculptedTops, suits, trim } from "./pilot-suits";
 
 const part = (name: string) => rig.parts.indexOf(name);
 /** The harness straps are straight strips in the atlas: the left and right edge of each, in U. */
@@ -162,7 +162,10 @@ const surface = /* glsl */ `{
     // Clean leather panels are the smoothest non-metal surface these two suits have.
     if ((pilotStyle == ${suits.redline} || pilotStyle == ${suits.widow}) && suitRough > 0.0)
       leather = (1.0 - smoothstep(0.362, 0.374, suitRough)) * (1.0 - smoothstep(0.0, 0.1, suitMetal));
-    bool coated = pilotStyle == ${suits.altitude} || (pilotStyle == ${suits.offDuty} && pilotId == 0);
+    // Preserve the gloss on the stretch panels and boot leather. The woven
+    // fabric pass would otherwise roughen them to the same finish as canvas.
+    bool smoothPanel = (pilotStyle & ${sculptedTops}) != 0 && pilotId < 2 && suitRough > 0.0 && suitRough < 0.45;
+    bool coated = smoothPanel || pilotStyle == ${suits.altitude} || (pilotStyle == ${suits.offDuty} && pilotId == 0);
     float woven = coated ? 0.0 : (1.0 - leather) * cloth * (1.0 - smoothstep(0.0, 0.1, suitMetal));
     float pitch = pilotId == ${part("vest")} ? 0.0030 : 0.0022;
     float rib = sewn ? 0.0 : textileTwill(p, facing, pitch) * textileFade(pitch, pixel);

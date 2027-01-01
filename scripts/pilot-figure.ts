@@ -6,7 +6,7 @@ import type { Primitive } from "@gltf-transform/core";
 import { Ray, Vector3 } from "three";
 import { smoothstep } from "three/src/math/MathUtils.js";
 import rig from "../src/aircraft/pilot-rig.json";
-import { suits } from "../src/aircraft/pilot-suits";
+import { dippedBelt } from "../src/aircraft/pilot-suits";
 import { defaultWoman } from "../src/aircraft/pilot-outfit";
 
 type V = [number, number, number];
@@ -415,7 +415,7 @@ export function shapeFigures(mesh: Primitive, joints: string[], bared: (p: V, ar
     add(target("valkyrie").at, i, b.by.clone().sub(a.by));
     add(target("valkyrie").n, i, b.n.clone().sub(a.n));
     if (kit && s.y > 0.88 && s.y < 1.24 && Math.abs(s.x) < 0.24 &&
-        (parts[i] === "legs" || kit.getElement(i, [])[0] === (suits.redline | suits.nightflare))) {
+        (parts[i] === "legs" || kit.getElement(i, [])[0] === dippedBelt)) {
       const waist = step(i, ends[i][1], sn.clone().add(b.n), nightflareWaist);
       add(target("nightflareWaist").at, i, waist.by);
       add(target("nightflareWaist").n, i, waist.n);

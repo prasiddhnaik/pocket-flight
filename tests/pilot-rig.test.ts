@@ -318,6 +318,8 @@ test("Nightflare zips up under a vest or harness and reopens when both come off"
   }
 });
 
+const sharedTunic = suits.redline | suits.lifeline | suits.kestrel | suits.corsair | suits.spectre;
+
 test("the flight suits keep their cut, gear and callsign in the locker and cockpit", async () => {
   const { scene } = await figure(), mesh = scene.getObjectByName("Pilot_body") as T.SkinnedMesh;
   const whole = mesh.geometry, kit = whole.getAttribute("_kit"), part = whole.getAttribute("_part");
@@ -340,11 +342,11 @@ test("the flight suits keep their cut, gear and callsign in the locker and cockp
       expect(mesh.geometry.uuid).toBe(display.uuid);
       expect(mesh.geometry.index === wornOf(whole, hiddenParts(saved), suit).index).toBe(true);
       expect(mesh.geometry.morphAttributes.position === whole.morphAttributes.position).toBe(true);
-      expect(weights[targets.bareArms]).toBe(Number(suit === "offDuty"));
-      expect(weights[targets.rolledSleeves]).toBe(Number(suit === "rose"));
+      expect(weights[targets.bareArms]).toBe(Number(["offDuty", "kestrel", "corsair", "spectre"].includes(suit)));
+      expect(weights[targets.rolledSleeves]).toBe(Number(suit === "rose" || suit === "lifeline"));
       expect(weights[targets.valkyrie]).toBe(1);
       expect(weights[targets.jacketLap]).toBe(Number(suit === "offDuty"));
-      expect(weights[targets.nightflareWaist]).toBe(Number(suit === "nightflare"));
+      expect(weights[targets.nightflareWaist]).toBe(Number(["nightflare", "lifeline", "corsair"].includes(suit)));
       expect(weights[targets.fittedWebbing]).toBe(Number(!!(suits[suit] & fittedLegs)));
       const finishes = new Set<number>(), tunic = new Set<number>(), trousers = new Set<number>();
       for (const i of indices) {
@@ -354,20 +356,48 @@ test("the flight suits keep their cut, gear and callsign in the locker and cockp
         if (part.getX(i) === rig.parts.indexOf("legs")) trousers.add(mask);
         if (mask && mask !== headgear) finishes.add(kit.getY(i));
       }
-      expect(tunic).toEqual(new Set([suit === "redline" || suit === "nightflare" ? suits[suit] : 0]));
+      expect(tunic).toEqual(new Set([suits[suit] & sharedTunic ? sharedTunic : suit === "nightflare" ? suits.nightflare : 0]));
       expect(trousers).toEqual(new Set([suits[suit] & fittedLegs ? fittedLegs : 0]));
       shape(mesh, saved);
       expect(weights[targets.jacketLap]).toBe(0);
       expect(finishes.size).toBeGreaterThan(1);
-      expect(finishes.has(trim.scarf)).toBe(suit === "rose");
+      expect(finishes.has(trim.scarf)).toBe(suit === "rose" || suit === "kestrel");
       expect(finishes.has(trim.light)).toBe(suit === "altitude");
-      expect(finishes.has(trim.steel)).toBe(["widow", "offDuty", "altitude", "nightflare"].includes(suit));
+      expect(finishes.has(trim.steel)).toBe(["widow", "offDuty", "altitude", "nightflare", "lifeline", "corsair", "spectre"].includes(suit));
     }
     setOutfit(defaultOutfit);
     wear();
     expect(Array.from(mesh.geometry.index!.array).some(i => kit.getX(i) !== 0 && kit.getX(i) !== headgear)).toBe(false);
     expect(weights.every(w => w === 0)).toBe(true);
   } finally { setOutfit(null); }
+});
+
+test("flight gear covers the new jacket hem, pockets and suspenders without removing sleeves or knee pads", async () => {
+  const { scene } = await figure();
+  const whole = (scene.getObjectByName("Pilot_body") as T.SkinnedMesh).geometry;
+  const kit = whole.getAttribute("_kit");
+  for (const [suit, front, permanent] of [
+    ["lifeline", trim.ribbing, trim.fabric],
+    ["kestrel", trim.fabric, trim.webbing],
+    ["corsair", trim.steel, trim.fabric],
+    ["spectre", null, trim.ivory],
+  ] as const) {
+    const outfit = flightSuits.find(preset => preset.outfit.suit === suit)!.outfit;
+    for (const harness of [false, true]) for (const vest of [false, true]) {
+      const hidden = hiddenParts({ ...outfit, gear: { ...outfit.gear, harness, vest } });
+      const drawn = new Set(wornOf(whole, hidden, suit).index!.array);
+      const pieces = [...drawn].filter(i => kit.getX(i) & suits[suit]);
+      expect(pieces.some(i => kit.getY(i) === permanent), suit).toBe(true);
+      if (front !== null) {
+        const onChest = pieces.filter(i => kit.getX(i) === (suits[suit] | underVest | underHarness) && kit.getY(i) === front);
+        expect(onChest.length > 0, suit).toBe(!harness && !vest);
+      }
+      if (suit === "corsair") {
+        const strap = suits.corsair | underHarness | underVest | underCollar;
+        expect(pieces.some(i => kit.getX(i) === strap && kit.getY(i) === trim.webbing)).toBe(!harness && !vest);
+      }
+    }
+  }
 });
 
 test("Redline's zip stays on the jacket and clears the harness and survival vest", async () => {
@@ -380,7 +410,7 @@ test("Redline's zip stays on the jacket and clears the harness and survival vest
     const hidden = hiddenParts({ ...outfit, gear: { ...outfit.gear, vest, harness } });
     const drawn = [...new Set(wornOf(whole, hidden, outfit.suit).index!.array)];
     expect(drawn.some(pull)).toBe(!vest && !harness);
-    expect(new Set(drawn.filter(torso).map(i => kit.getX(i)))).toEqual(new Set([vest ? 0 : suits.redline]));
+    expect(new Set(drawn.filter(torso).map(i => kit.getX(i)))).toEqual(new Set([vest ? 0 : sharedTunic]));
   }
   const index = wornOf(whole, hiddenParts(outfit), outfit.suit).index!.array;
   const hardware = [...new Set(index)].filter(pull);
@@ -436,7 +466,7 @@ test("a life preserver covers the scarf and a harness replaces the knotted sleev
   const { scene } = await figure(), whole = (scene.getObjectByName("Pilot_body") as T.SkinnedMesh).geometry;
   const kit = whole.getAttribute("_kit");
   for (const { outfit } of flightSuits) {
-    if (outfit.suit !== "rose" && outfit.suit !== "offDuty") continue;
+    if (outfit.suit !== "rose" && outfit.suit !== "kestrel" && outfit.suit !== "offDuty") continue;
     const hidden = hiddenParts({ ...outfit, gear: { ...outfit.gear, collar: true, harness: true } });
     const worn = wornOf(whole, hidden, outfit.suit);
     expect(Array.from(worn.index!.array).some(i => kit.getY(i) === trim.scarf || kit.getX(i) & suits.offDuty)).toBe(false);
@@ -497,6 +527,13 @@ test("the harness defaults on, respects saved choices and tightens when the vest
     takeUp = Math.max(takeUp, distance);
   }
   expect(takeUp).toBeGreaterThan(0.02);
+  const spectre = flightSuits.find(({ outfit }) => outfit.suit === "spectre")!.outfit;
+  for (const body of [spectre, seated(spectre)]) {
+    shape(mesh, body);
+    expect(mesh.morphTargetInfluences![fit]).toBeCloseTo(0.76);
+    shape(mesh, { ...body, gear: { ...spectre.gear, vest: true } });
+    expect(mesh.morphTargetInfluences![fit]).toBe(0);
+  }
   for (const [body, expected] of [[suit, 1], [seated(suit), 1], [removed, 0], [defaultWoman, 0], [{ ...suit, figure: "man" }, 0]] as const) {
     shape(mesh, body);
     expect(mesh.morphTargetInfluences![fit]).toBe(expected);

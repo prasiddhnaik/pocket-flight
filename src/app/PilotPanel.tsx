@@ -104,6 +104,12 @@ export default function PilotPanel() {
   const [outfit, setLocal] = useState(currentOutfit);
   const [showSuits, setShowSuits] = useState(!!outfit.suit);
   const { standard, suits } = presetsFor(outfit.figure);
+  const inSuits = showSuits && suits.length > 0;
+  // Even a plain rescue or carrier uniform has independently dyed panels.
+  const dyes = outfit.pattern !== "solid" ? camoNames
+    : outfit.suit === "lifeline" ? ["Jacket", "Trousers", "Tape", "Edging"]
+    : outfit.suit === "corsair" ? ["Base", "Cuffs", "Panels", "Insignia"]
+    : ["Base"];
   const other = useRef<Outfit | null>(null);
   const selected = outfitKey(outfit);
   const [section, setSection] = useState<Section>("body");
@@ -199,8 +205,8 @@ export default function PilotPanel() {
             </div>
           )}
         </div>
-        <div className="pilot-presets" role="group" aria-label="Ready-made outfits">
-          {(showSuits && suits.length > 0 ? suits : standard).map((preset) => {
+        <div className="pilot-presets" data-suits={inSuits || undefined} role="group" aria-label="Ready-made outfits">
+          {(inSuits ? suits : standard).map((preset) => {
             const { name, includesBuild } = preset, ready = presetOutfit(preset, outfit);
             return (
               <button
@@ -264,10 +270,10 @@ export default function PilotPanel() {
                 ))}
               </div>
               <div className="pilot-dyes">
-                {outfit.camo.slice(0, outfit.pattern === "solid" ? 1 : 4).map((color, i) => (
-                  <label key={camoNames[i]}>
-                    <input type="color" value={color} onChange={(event) => dye(i, event.target.value)} />
-                    {camoNames[i]}
+                {dyes.map((name, i) => (
+                  <label key={name}>
+                    <input type="color" value={outfit.camo[i]} onChange={(event) => dye(i, event.target.value)} />
+                    {name}
                   </label>
                 ))}
               </div>

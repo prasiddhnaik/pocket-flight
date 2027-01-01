@@ -7,13 +7,13 @@ import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import rig from "../src/aircraft/pilot-rig.json";
 import { builds, defaultWoman } from "../src/aircraft/pilot-outfit";
 import { poseMorphs } from "../src/aircraft/pilot-skeleton";
-import { redlineCut, suits, trim, underCollar, underHarness, underVest } from "../src/aircraft/pilot-suits";
+import { dippedBelt, redlineCut, sculptedTops, suits, trim, underCollar, underHarness, underVest } from "../src/aircraft/pilot-suits";
 import { helmetLiner } from "./pilot-helmet";
 
 type Point = [number, number, number];
 type Section = [x: number, y: number, z: number, width: number, depth: number];
-const { valkyrie, widow, redline, rose, afterburner, offDuty, altitude } = suits;
-const { fabric, leather, brass, steel, rubber, scarf, ivory, light, ribbing, webbing } = trim;
+const { valkyrie, widow, redline, rose, afterburner, offDuty, altitude, lifeline, kestrel, corsair, spectre } = suits;
+const { fabric, leather, brass, steel, rubber, scarf, ivory, light, ribbing, webbing, inlay } = trim;
 const box = (size: Point, at: Point, radius = 2) => new RoundedBoxGeometry(...size, 1, radius).translate(...at);
 const cord = (points: Point[], radius: number) =>
   new T.TubeGeometry(new T.CatmullRomCurve3(points.map((p) => new T.Vector3(...p))), points.length * 3, radius, 6);
@@ -476,7 +476,7 @@ export function addGarments(doc: Document, body: Primitive, joints: string[], tu
   /** Redline's collar and lapels are cut in one line: the front edge of the jacket rolls over from the zip,
    * lies back across the chest, meets the collar at a notch, and the collar folds down round the neck. */
   function redlineCollar() {
-    const jacket = frontOf(faces(["torso"], defaultWoman.build.bust, true)), mask = redline | underCollar;
+    const jacket = frontOf(faces(["torso"], defaultWoman.build.bust, true)), mask = redline | lifeline | underCollar;
     for (const side of [-1, 1]) {
       const edge = openingEdge(side), foot = 1318, top = 1457, long = 24, wide = 10;
       const rows = Array.from({ length: long + 1 }, (_, i) => {
@@ -600,32 +600,34 @@ export function addGarments(doc: Document, body: Primitive, joints: string[], tu
   // No suit mask on the helmet fittings, which go with every cut.
   for (const [mask, finish, geometry] of helmetLiner()) sew(mask, finish, "head", geometry);
 
-  // Each belt is cut to the waist it sits on. Redline's is slimmer and dips further at the front.
-  for (const [mask, finish, metal, dip, height] of [
-    [redline | suits.nightflare, webbing, brass, 17, 38],
-    [valkyrie | rose, webbing, brass, 7, 42],
-    [widow | altitude, webbing, steel, 7, 42],
-    [afterburner, ivory, brass, 10, 40],
+  // The 42 mm belts have identical leatherwork. Share the band, only swapping the metal fittings.
+  const silver = widow | altitude | spectre;
+  for (const [mask, finish, dip, height] of [
+    [dippedBelt, webbing, 17, 38],
+    [valkyrie | rose | kestrel | silver, webbing, 7, 42],
+    [afterburner, ivory, 10, 40],
   ]) {
     const { band, metal: fittings, tongue, keeper } = contourBelt(surfaces, dip, height);
     sew(mask, finish, "hips", band, "cloth");
     sew(mask, finish, "hips", tongue, "cloth");
     sew(mask, finish, "hips", keeper, "cloth");
-    for (const piece of fittings) sew(mask, metal, "hips", piece, "cloth");
+    for (const [wearers, metal] of [[mask & ~silver, brass], [mask & silver, steel]]) {
+      if (wearers) for (const piece of fittings) sew(wearers, metal, "hips", piece, "cloth");
+    }
   }
 
   const stand = standCollar(surfaces);
   sew(valkyrie | widow | afterburner | underCollar, fabric, "chest", stand.band, "cloth");
   sew(valkyrie | widow | underCollar, rubber, "chest", stand.piping, "cloth");
   sew(afterburner | underCollar, brass, "chest", stand.piping, "cloth");
-  sew(redline | offDuty | suits.nightflare | underCollar, trim.skin, "chest", neckline());
+  sew(redline | offDuty | suits.nightflare | sculptedTops | underCollar, trim.skin, "chest", neckline());
   redlineCollar();
   // A brass slider, raised bridge and open pull. Solve its contact plane at
   // both size stops so all three pieces move together as the jacket changes.
   const zipTop = 1000 * redlineCut.base + 19;
-  const redlineFront = [1, -1].map((bust) => frontOf(faces(["torso"], bust, true)));
+  const fronts = [1, -1].map((bust) => frontOf(faces(["torso"], bust, true)));
   function zipPiece(piece: T.BufferGeometry) {
-    const [large, small] = redlineFront.map((front) => rest(piece.clone(), front, 0, zipTop, 13, 14));
+    const [large, small] = fronts.map((front) => rest(piece.clone(), front, 0, zipTop, 13, 14));
     sew(redline | underVest | underHarness, brass, "chest", large, [0, zipTop, -66], small);
   }
   zipPiece(box([13, 14, 6], [0, 0, -2]));
@@ -648,9 +650,219 @@ export function addGarments(doc: Document, body: Primitive, joints: string[], tu
       ],
       2,
     );
-    sew(rose, fabric, side > 0 ? "upperroll2_R" : "upperroll2_L", cuff.applyQuaternion(q).translate(side * 308, 1281, 54));
+    sew(rose | lifeline, fabric, side > 0 ? "upperroll2_R" : "upperroll2_L", cuff.applyQuaternion(q).translate(side * 308, 1281, 54));
   }
-  neckerchief(rose | underCollar);
+  neckerchief(rose | kestrel | underCollar);
+
+  // Project each piece against both extremes of the fitted tunic. Rigid
+  // hardware follows its anchor and cloth follows the nearest skin weights.
+  function fittedPiece(mask: number, finish: number, make: (front: Front) => T.BufferGeometry, anchor?: Point) {
+    const [large, small] = fronts.map(make);
+    sew(mask | underVest | underHarness, finish, "chest", large, anchor ?? "cloth", small);
+  }
+  // Lifeline's bolero ends in a thick elastic welt. An oversize ring on the
+  // zip gives a gloved hand something to grab above the hem.
+  const welt = wrap(
+    [
+      [0, 1194, 20, 90, 90],
+      [0, 1194, 20, 106, 106],
+      [0, 1199, 20, 110, 110],
+      [0, 1222, 20, 111, 111],
+      [0, 1227, 20, 107, 107],
+      [0, 1227, 20, 90, 90],
+    ],
+    0,
+    0,
+    56,
+  );
+  const edge = welt.getAttribute("position"),
+    hit = new T.Vector3();
+  for (let i = 0; i < edge.count; i++) {
+    const across = new T.Vector3(edge.getX(i), 0, edge.getZ(i) - 20);
+    const lift = across.length() - 100;
+    const ray = new T.Ray(new T.Vector3(0, edge.getY(i), 20), across.normalize());
+    let radius = 0;
+    // Stop at the ribcage. The same ray can pass through the forearm.
+    for (const j of shelves.get(Math.floor(edge.getY(i) / 20)) ?? []) {
+      const { a, b, c } = surfaces[j];
+      if (!ray.intersectTriangle(a, b, c, false, hit)) continue;
+      const r = hit.distanceTo(ray.origin);
+      if (r < 190) radius = Math.max(radius, r);
+    }
+    if (!radius) throw new Error("Missing jacket hem at " + i);
+    edge.setXYZ(i, ...ray.at(radius + lift, hit).toArray());
+  }
+  welt.computeVertexNormals();
+  sew(lifeline | underVest | underHarness, ribbing, "chest", welt, "cloth");
+  fittedPiece(lifeline, steel, (front) => rest(new T.TorusGeometry(14, 2.8, 6, 24), front, 0, 1263, 30, 33, 6), [0, 1263, -110]);
+  fittedPiece(lifeline, steel, (front) => rest(box([13, 23, 11], [0, 0, -5]), front, 0, 1283, 14, 24), [0, 1283, -110]);
+
+  // Kestrel’s two canvas survival pockets ride low enough to clear the scarf.
+  // Each bellows folds in at the corners, with a separate flap and centre snap.
+  for (const side of [-1, 1]) {
+    const centre = side * 60;
+    for (const flap of [false, true]) {
+      fittedPiece(kestrel, flap ? inlay : fabric, (front) => {
+        const rows = Array.from({ length: 7 }, (_, i) => {
+          const t = i / 6;
+          return Array.from({ length: 7 }, (_, j) => {
+            const u = j / 3 - 1;
+            const x = centre + u * (flap ? 31 : 29);
+            const y = (flap ? 1234 - t * (31 - 10 * Math.abs(u)) : 1226 - t * 86) + side * u * 4;
+            const roll = 8 * Math.sin(Math.PI * t) * (1 - u ** 4);
+            const lift = flap ? 12 + 6 * t : 6 + roll;
+            return new T.Vector3(x, y, front(x, y) - lift);
+          });
+        });
+        return sheet(rows, flap ? 4 : 9, true);
+      });
+    }
+    fittedPiece(kestrel, brass, (front) => rest(new T.SphereGeometry(5, 10, 6).scale(1, 1, 0.6), front, centre, 1214, 9, 9, 19), [centre, 1214, -88]);
+  }
+  // A leather tab hangs from the slider between the pockets.
+  fittedPiece(kestrel, brass, (front) => rest(box([13, 18, 8], [0, 0, -5]), front, 0, 1267, 14, 18), [0, 1267, -104]);
+  fittedPiece(kestrel, leather, (front) => rest(box([11, 46, 5], [0, 0, -5]), front, 0, 1242, 12, 46, 7), [0, 1242, -96]);
+
+  // Corsair has a pair of tension straps from the flight top
+  // to the dropped belt. The adjuster sits across both fabric edges.
+  for (const side of [-1, 1]) {
+    const centre = (y: number) => side * (54 + (y - 1080) * 0.18);
+    fittedPiece(corsair, inlay, (front) =>
+      sheet(
+        Array.from({ length: 18 }, (_, row) => {
+          const y = 1235 - row * 10;
+          return [-9, 0, 9].map((dx) => {
+            const x = centre(y) + dx;
+            return new T.Vector3(x, y, front(x, y) - 5);
+          });
+        }),
+        3.5,
+        true,
+      ),
+    );
+    const x = centre(1160);
+    fittedPiece(
+      corsair,
+      steel,
+      (front) => {
+        const tilt = Math.atan2(front(x - 12, 1160) - front(x + 12, 1160), 24);
+        return box([26, 15, 7], [0, 0, -7])
+          .rotateZ(-side * 0.18)
+          .rotateY(tilt)
+          .translate(x, 1160, front(x, 1160));
+      },
+      [x, 1160, -90],
+    );
+  }
+
+  // Carry the bare-side suspender over the shoulder. Sample the fitted
+  // torso in a vertical fan, including the section behind the shoulder.
+  const suspender = (bust: number) => {
+    const shoulderFaces = faces(["torso"], bust, true).filter((face) => face.some(({ at }) => at.y > 1290 && at.x < -50 && at.x > -148));
+    const hit = new T.Vector3();
+    const rows = Array.from({ length: 33 }, (_, i) => {
+      const angle = lerp(-1.88, 1.96, i / 32);
+      const direction = new T.Vector3(0, Math.cos(angle), Math.sin(angle));
+      return [-15, -12, 0, 12, 15].map((dx) => {
+        const x = -105 + dx + 12 * Math.sin(angle);
+        const ray = new T.Ray(new T.Vector3(x, 1377, 22), direction);
+        let r = 0;
+        for (const [{ at: a }, { at: b }, { at: c }] of shoulderFaces) {
+          if (ray.intersectTriangle(a, b, c, false, hit)) r = Math.max(r, hit.distanceTo(ray.origin));
+        }
+        if (!r) throw new Error("Missing Corsair shoulder");
+        return ray.at(r + (Math.abs(dx) === 15 ? 4 : 6), new T.Vector3());
+      });
+    });
+    const crossbar = rows.slice(4, 7).map((row) =>
+      row.map((point, i) => {
+        const shift = new T.Vector3(0, point.y - 1377, point.z - 22).setLength(4);
+        const cap = point.clone().add(shift);
+        cap.x += (i - 2) * 1.8;
+        return cap;
+      }),
+    );
+    return { strap: sheet(rows, 5), bar: sheet(crossbar, 6) };
+  };
+  const wide = suspender(1),
+    narrow = suspender(-1);
+  const strapMask = corsair | underHarness | underVest | underCollar;
+  sew(strapMask, webbing, "chest", wide.strap, "cloth", narrow.strap);
+  sew(strapMask, steel, "chest", wide.bar, "cloth", narrow.bar);
+
+  // Rotate the arm band and short sleeves with the upper arm.
+  for (const side of [-1, 1]) {
+    const arm = side > 0 ? "upperroll1_R" : "upperroll1_L";
+    const turn = new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(side * 0.606, -0.795, 0.041).normalize());
+    const mount = (mask: number, finish: number, rows: Section[]) => {
+      const sleeve = wrap(rows, 0, 0, 24)
+        .applyQuaternion(turn)
+        .translate(side * 168, 1461, 56);
+      if (mask === corsair) {
+        sleeve.translate(-3, 2, -6);
+        sew(mask, finish, "upperroll2_L", sleeve, "cloth");
+      } else {
+        // Sweep the shells higher on the inner arm to give the joint room.
+        const p = sleeve.getAttribute("position");
+        for (let i = 0; i < p.count; i++) {
+          const taper = smoothstep(side * p.getX(i), 120, 236);
+          const tuck = (1 - taper) * smoothstep(1500 - p.getY(i), 0, 110);
+          p.setXYZ(i, p.getX(i) + side * (13 * taper - 27 * tuck), p.getY(i) + 34 * tuck + 10 * taper, p.getZ(i) - 8);
+        }
+        sleeve.computeVertexNormals();
+        sew(mask, finish, arm, sleeve, "cloth");
+      }
+    };
+    if (side < 0) {
+      mount(corsair, inlay, [
+        [0, 138, 0, 40, 45],
+        [0, 138, 0, 57, 64],
+        [0, 170, 0, 56, 62],
+        [0, 170, 0, 37, 43],
+      ]);
+      mount(corsair, fabric, [
+        [0, 148, 0, 53, 58],
+        [0, 149, 0, 59, 66],
+        [0, 157, 0, 59, 66],
+        [0, 158, 0, 53, 58],
+      ]);
+    }
+    // Short segmented sleeves. The canvas cap overlaps a compression cuff,
+    // leaving a border of the dark backing visible below the shoulder.
+    mount(spectre, rubber, [
+      [0, 22, 0, 48, 52],
+      [0, 33, 0, 65, 68],
+      [0, 142, 0, 59, 61],
+      [0, 146, 0, 40, 44],
+    ]);
+    mount(spectre, fabric, [
+      [0, -45, 0, 37, 40],
+      [0, -30, 0, 58, 62],
+      [0, 4, 0, 73, 75],
+      [0, 64, 0, 74, 76],
+      [0, 114, 0, 65, 68],
+      [0, 119, 0, 54, 56],
+    ]);
+    mount(spectre, inlay, [
+      [0, 84, 0, 67, 69],
+      [0, 86, 0, 73, 75],
+      [0, 110, 0, 69, 71],
+      [0, 111, 0, 62, 63],
+    ]);
+  }
+  sew(
+    spectre | underCollar,
+    rubber,
+    "chest",
+    wrap([
+      [0, 1520, 26, 57, 59],
+      [0, 1520, 26, 75, 78],
+      [0, 1545, 26, 72, 75],
+      [0, 1545, 26, 55, 59],
+    ]),
+    "cloth",
+  );
+  sew(spectre | underCollar, steel, "chest", box([27, 15, 8], [0, 1533, -51]));
 
   // The upper half of the olive coverall, gathered round the waist. The two
   // sleeve ends hang over their respective thighs and lift with them in the seat.
@@ -832,10 +1044,10 @@ export function addGarments(doc: Document, body: Primitive, joints: string[], tu
 
   for (const side of [-1, 1]) {
     const knee = side > 0 ? "knee_R" : "knee_L";
-    sew(altitude, rubber, knee, box([113, 142, 48], [side * 92, 548, -16], 23));
-    sew(altitude, ivory, knee, box([105, 135, 56], [side * 92, 548, -22], 25));
-    sew(altitude, steel, knee, box([89, 94, 25], [side * 92, 543, -42], 12));
-    sew(altitude, ivory, knee, box([85, 90, 25], [side * 92, 543, -45], 12));
+    sew(altitude | spectre, rubber, knee, box([113, 142, 48], [side * 92, 548, -16], 23));
+    sew(altitude | spectre, ivory, knee, box([105, 135, 56], [side * 92, 548, -22], 25));
+    sew(altitude | spectre, steel, knee, box([89, 94, 25], [side * 92, 543, -42], 12));
+    sew(altitude | spectre, ivory, knee, box([85, 90, 25], [side * 92, 543, -45], 12));
   }
 
   // Keep vertex order, existing skin weights and sparse targets intact.
@@ -850,7 +1062,7 @@ export function addGarments(doc: Document, body: Primitive, joints: string[], tu
     attr.setArray(joined);
   }
   const flags = new Float32Array(start * 2 + kit.length);
-  for (let i = tunic; i < start; i++) flags[i * 2] = redline;
+  for (let i = tunic; i < start; i++) flags[i * 2] = redline | sculptedTops;
   flags.set(kit, start * 2);
   body.setAttribute(
     "_KIT",

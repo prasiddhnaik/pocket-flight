@@ -1,6 +1,6 @@
 import { Color } from "three";
 import rig from "./pilot-rig.json";
-import { redlineCut as cut, suits, trim } from "./pilot-suits";
+import { redlineCut as cut, sculptedTops, suits, trim } from "./pilot-suits";
 
 // Convert the shared complexion and lipstick from sRGB to linear colour for Three.
 export const portraitPalette = { skin: "#ce9172", lips: "#ac1823" };
@@ -141,7 +141,7 @@ export const necklineNormals = /* glsl */ `
 if (pilotCut > 0 && position.y > 1.41 && position.y < 1.60 && abs(position.x) < 0.10) {
   bool throat = int(_part) == ${rig.parts.indexOf("torso")} ||
     (int(_part) == ${rig.parts.indexOf("tailoring")} && int(_kit.y) == ${trim.skin});
-  if (throat && (pilotStyle == ${suits.redline} || pilotStyle == ${suits.offDuty} || pilotStyle == ${suits.nightflare})) {
+  if (throat && (pilotStyle & ${suits.redline | suits.offDuty | suits.nightflare | sculptedTops}) != 0) {
     float y = position.y;
     float blend = smoothstep(1.415,1.46,y)*(1.0-smoothstep(1.552,1.585,y));
     blend *= 1.0-smoothstep(0.053,0.086,abs(position.x));
@@ -164,6 +164,11 @@ varying float vPilotTrim;
 const int widow = ${suits.widow}, redline = ${suits.redline}, rose = ${suits.rose};
 const int showTeam = ${suits.afterburner}, tank = ${suits.offDuty}, pressure = ${suits.altitude};
 const int nightflare = ${suits.nightflare};
+const int lifeline = ${suits.lifeline}, kestrel = ${suits.kestrel};
+const int corsair = ${suits.corsair}, spectre = ${suits.spectre};
+bool rolledSleeves() { return pilotStyle == rose || pilotStyle == lifeline; }
+bool steelBuckle() { return pilotStyle == widow || pilotStyle == pressure || pilotStyle == spectre; }
+bool exposedPanel = false;
 const vec3 brass = vec3(0.83, 0.45, 0.12);
 const vec3 graphite = vec3(0.013, 0.013, 0.017);
 const vec3 steel = vec3(0.56, 0.56, 0.53);
@@ -260,15 +265,20 @@ vec3 pilotHardware(int id, vec3 p, inout float rough, inout float metal, inout v
     return id == ${trim.brass} ? brass : steel;
   }
   if (id == ${trim.light}) { glow = vec3(0.08, 1.05, 1.45); return pilotCamo[2]; }
-  if (id == ${trim.ivory}) { rough = 0.29; metal = 0.18; return ceramic; }
-  if (id == ${trim.skin}) { rough = 0.66; return pilotSkin; }
+  if (id == ${trim.ivory}) { rough = 0.29; metal = 0.18; return pilotStyle == spectre ? pilotCamo[1] : ceramic; }
+  if (id == ${trim.skin}) {
+    rough = 0.66;
+    if (pilotStyle == spectre && p.y < 1.52 && abs(p.x) > 0.058*(1.52-p.y)/0.105) return graphite;
+    return pilotSkin;
+  }
   if (id == ${trim.nylon} || id == ${trim.facing}) {
     rough = id == ${trim.nylon} ? 0.54 : 0.65;
     return graphite * (id == ${trim.nylon} ? 1.25 : 0.82);
   }
   if (id == ${trim.rubber}) return graphite;
-  if (id == ${trim.ribbing}) return graphite * ribs(p.y, 0.006);
-  if (id == ${trim.scarf}) { rough = 0.49; return vec3(0.51, 0.024, 0.013); }
+  if (id == ${trim.ribbing}) return (pilotStyle == lifeline ? pilotCamo[1] : graphite) * ribs(pilotStyle == lifeline ? p.x : p.y, 0.006);
+  if (id == ${trim.scarf}) { rough = 0.49; return pilotStyle == kestrel ? pilotCamo[2] : vec3(0.51, 0.024, 0.013); }
+  if (id == ${trim.fabric} && pilotStyle == corsair) return pilotCamo[3];
   if (id == ${trim.inlay}) return pilotCamo[1];
   if (id == ${trim.leather}) { rough = 0.44; return pilotStyle == rose ? vec3(0.22, 0.076, 0.018) : vec3(0.041, 0.023, 0.017); }
   if (id == ${trim.webbing}) return pilotTint[${rig.parts.indexOf("harness")}].rgb;
@@ -398,15 +408,243 @@ vec3 redlinePanels(vec3 p, vec3 dye, bool upper, bool arm, float sleeve, inout f
   rough = mix(mix(rough,calfRough,closed),0.28,slider);
   return mix(dye,brass,slider);
 }
+// The openings share the neckline and the tucked waist of the sculpted tunic.
+// Use its smooth normals and skip the fabric weave wherever the cut reveals skin.
+vec3 uncovered(vec3 p, float edge, inout float rough) {
+  exposedPanel = true;
+  rough = 0.61;
+  float contact = 1.0-0.22*roundSeam(edge,0.004);
+  float sternum = softSpot(vec2(p.x/0.009,(p.y-1.326)/0.047));
+  float collar = softSpot(vec2((abs(p.x)-0.065)/0.045,(p.y-1.444-0.16*abs(p.x))/0.008));
+  float navel = softSpot(vec2(p.x/0.0042,(p.y-1.144)/0.0033));
+  return pilotSkin*contact*(1.0-(0.42*sternum+0.51*navel-0.10*collar)*smoothstep(0.035,0.054,-p.z));
+}
+// Lifeline's open bolero has a folded collar and cuffs over a contrasting
+// stretch insert. Signal tape wraps around the yoke, sleeves and calves.
+vec3 rescuePanels(vec3 p, vec3 dye, bool upper, bool arm, float sleeve, inout float rough, inout float metal) {
+  float x = abs(p.x), y = p.y;
+  float band = arm ? sleeve-0.115 : upper ? y-1.375-0.22*x : y-0.355;
+  float edge = arm ? sleeve-0.181 : x-0.088-0.048*smoothstep(1.13,1.34,y);
+  // Leave the shoulder cap open between the epaulet and the signal tape.
+  float shoulder = length(vec2((x-0.192)*0.78,y-1.515))-0.045;
+  if (upper && shoulder < 0.0) return uncovered(p,shoulder,rough);
+  if (upper) dye = mix(dye,pilotCamo[1],thread(shoulder,0.009));
+  if (upper && !arm) {
+    float belt = 1.104 - 0.017*smoothstep(0.0,0.085,-p.z);
+    if (y < belt) return pilotCamo[1];
+    if (y < 1.196 && !pilotRigged) return uncovered(p,min(1.196-y,y-belt),rough);
+    // The jacket parts above the ring. The black stretch layer underneath
+    // curves up from the centre to meet the outside of each lapel.
+    float open = x-${cut.width}*smoothstep(${cut.base},${cut.widest},y)+${cut.fold}*smoothstep(${cut.widest},${cut.collar},y);
+    if (p.z < 0.012 && y > 1.215) {
+      float inset = y-1.263-0.113*smoothstep(0.004,0.078,x);
+      if (open < 0.0 || (x < 0.078 && y > 1.47)) {
+        if (inset > 0.0) return uncovered(p,min(inset,abs(open)),rough);
+        rough = 0.34;
+        vec3 insert = mix(graphite,pilotCamo[1],0.52)*topstitch(inset+0.015,x);
+        return mix(insert,pilotCamo[3],thread(inset+0.006,0.0025));
+      }
+      dye = redlineZip(dye,open,y+0.36*x,metal,rough);
+    }
+  }
+  if (!upper) {
+    // Reinforced flight trousers with bright retrieval bands below the knees.
+    // The outer hip opens between two rows of eyelets. Flat cross-lacing
+    // bridges the slit and ends above the kneeboard straps.
+    float height = (y-0.900)/0.145;
+    float width = 0.049*(1.0-height*height);
+    float slit = abs(p.z-0.022)-width;
+    if (x > 0.123 && slit < 0.014) {
+      const float pitch = 0.054;
+      float row = abs(mod(y-0.900+0.5*pitch,pitch)-0.5*pitch);
+      float lace = abs(row-0.5*pitch*(1.0-abs(p.z-0.022)/max(0.012,width+0.007)));
+      float eyelet = length(vec2(slit-0.007,row));
+      if (slit < 0.0 && lace > 0.0035) return uncovered(p,min(-slit,lace-0.0035),rough);
+      rough = 0.39;
+      metal = thread(eyelet-0.005,0.0016);
+      return mix(mix(graphite,pilotCamo[3],metal),pilotCamo[0],thread(lace,0.0035));
+    }
+    float panel = x-0.155+0.047*smoothstep(0.73,1.092,y);
+    float binding = min(y-0.638,panel);
+    dye = mix(pilotCamo[1],graphite,pilotWithin(-binding,0.0));
+    dye = mix(dye,pilotCamo[0],thread(panel,0.006)*smoothstep(0.63,0.67,y))*topstitch(binding,y);
+    float knee = y-0.538-0.23*(x-0.094);
+    float pad = max(abs(knee)-0.085,p.z-0.044);
+    dye = mix(dye,graphite,pilotWithin(pad,0.0))*channels(knee,0.018,pilotWithin(pad,0.0));
+    dye = mix(dye,pilotCamo[0],thread(band,0.034));
+    dye *= standardSeams(p,false);
+  }
+  vec3 cloth = upper ? mix(dye,pilotCamo[1],pilotWithin(-edge,0.0))*topstitch(edge,y+p.z) : dye;
+  float tape = thread(band,0.015);
+  cloth = mix(cloth,pilotCamo[3],thread(band,0.023));
+  cloth = mix(cloth,pilotCamo[2],tape)*topstitch(abs(band)-0.024,x+p.z);
+  if (upper && !arm && p.z > 0.065) {
+    // A rescue hoist emblem picked out in reflective thread across the back.
+    vec2 q = vec2(x,y-1.308);
+    float ring = thread(length(q)-0.035,0.006);
+    float bars = thread(q.y-0.012-0.24*q.x,0.006)*thread(q.x-0.061,0.027);
+    float needle = thread(q.x,0.004)*thread(q.y-0.016,0.035);
+    float hook = thread(length(q-vec2(0.0,-0.009))-0.012,0.003)*pilotWithin(q.y,-0.009);
+    cloth = mix(cloth,pilotCamo[1],max(max(ring,bars),max(hook,needle)));
+  }
+  rough = mix(upper ? 0.59 : 0.40,0.32,tape);
+  metal = max(metal,0.38*tape);
+  return cloth;
+}
+// Embroidered flight wings on a rectangular cloth tab. Three stepped
+// feathers run out from the central roundel on either side.
+vec3 flightWings(vec3 cloth, vec2 q, vec3 threadColour) {
+  float x = abs(q.x), y = q.y;
+  float edge = max(x-0.047,abs(y)-0.019);
+  float feathers = max(abs(y-0.002-0.19*x)-0.008, x-0.038-0.56*y);
+  float bars = thread(y-0.19*x,0.0009) + thread(y+0.005-0.19*x,0.0009);
+  float wings = pilotWithin(feathers,0.0)*pilotEdge(x*100.0,1.0)*(1.0-bars);
+  float roundel = max(thread(length(q)-0.009,0.0018),thread(length(q),0.004));
+  cloth = mix(cloth,graphite,pilotWithin(edge,0.0))*topstitch(edge,q.x);
+  return mix(cloth,threadColour,max(wings,roundel));
+}
+// A field boot continues above the knee. The welt and its retaining strap
+// wrap around the leg even where the thigh holster is removed.
+vec3 tallBoot(vec3 p, float top, vec3 leather, vec3 welt, inout float rough) {
+  float edge = p.y-top;
+  float knee = p.y-0.54-0.15*(abs(p.x)-0.09);
+  float pad = max(abs(knee)-0.081,p.z-0.025);
+  float cuff = max(edge,-edge-0.046);
+  rough = mix(0.38,0.56,pilotWithin(min(cuff,pad),0.0));
+  vec3 fabric = mix(leather,welt,pilotWithin(cuff,0.0));
+  fabric = mix(fabric,graphite,pilotWithin(pad,0.0))*channels(knee,0.021,pilotWithin(pad,0.0));
+  return fabric*topstitch(pad,p.x)*topstitch(cuff+0.007,p.z);
+}
+// Kestrel's halter ties behind the neck. Crossed webbing spans the open
+// back, with just enough canvas in front for the two bellows pockets.
+vec3 kestrelPanels(vec3 p, vec3 dye, bool upper, bool arm, float sleeve, inout float rough, inout float metal) {
+  float x = abs(p.x), y = p.y;
+  if (!upper) {
+    float boot = 0.704+0.025*smoothstep(-0.05,0.05,-p.z);
+    float hem = y-0.814-0.078*smoothstep(0.081,0.20,x)-0.020*(1.0-smoothstep(0.0,0.074,x));
+    if (y < boot) return tallBoot(p,boot,pilotCamo[3],pilotCamo[1],rough);
+    if (hem < 0.0) return uncovered(p,min(-hem,y-boot),rough);
+    float fly = max(x-0.010,0.870-y);
+    float slash = y-0.918-0.65*(0.177-x);
+    float pocket = thread(slash,0.007)*smoothstep(0.061,0.078,x);
+    float edge = min(hem-0.024,fly);
+    dye = mix(pilotCamo[1],dye,smoothstep(0.023,0.026,hem));
+    if (p.z < 0.0) dye = mix(dye,pilotCamo[3],max(pocket,thread(edge,0.003)));
+    return dye*standardSeams(p,false)*topstitch(edge,x+y);
+  }
+  if (arm) {
+    if (sleeve < 0.38) return uncovered(p,sleeve-0.38,rough);
+    rough = 0.35;
+    return mix(pilotCamo[3],graphite,thread(sleeve-0.391,0.011))*topstitch(sleeve-0.406,p.z);
+  }
+  // Let the binding reach the scarf without running up the exposed neck.
+  if (y > 1.505 && x < 0.072) return uncovered(p,1.0,rough);
+  float hole = x-0.165+0.087*smoothstep(1.308,1.504,y);
+  float neck = x-0.079*smoothstep(1.227,1.388,y)+0.036*smoothstep(1.388,1.494,y);
+  float side = p.z+0.026+0.038*smoothstep(1.12,1.23,y)-0.075*smoothstep(1.23,1.338,y);
+  float back = min(y-1.116-0.23*x,side);
+  if (back > 0.0 && p.z > 0.018) {
+    float web = abs(x-abs(y-1.326)*0.61)-0.013;
+    if (web < 0.0) return pilotCamo[3]*topstitch(web+0.004,y);
+  }
+  float opening = max(back,max(hole,p.z < 0.0 ? -neck : -1.0));
+  if (opening > 0.0) return uncovered(p,opening,rough);
+  float panel = x-0.094-0.038*smoothstep(1.2,1.39,y);
+  dye = mix(dye,pilotCamo[0],0.45)*topstitch(panel,y);
+  dye = mix(dye,pilotCamo[1],max(thread(max(hole,back),0.014),pilotWithin(-panel,0.0)));
+  return p.z < 0.0 ? redlineZip(dye,neck,y+0.5*x,metal,rough) : dye;
+}
+// Corsair: one long sleeve with naval rank bands. The shoulder webbing
+// crosses the collarbone and the two short straps clip into the belt.
+vec3 corsairPanels(vec3 p, vec3 dye, bool upper, bool arm, float sleeve, inout float rough) {
+  float x = abs(p.x), y = p.y;
+  if (arm) {
+    if (p.x < 0.0) return uncovered(p,1.0,rough);
+    float cuff = sleeve-0.461;
+    dye = mix(dye,pilotCamo[1],pilotWithin(-cuff,0.066));
+    float rank = max(thread(abs(cuff)-0.026,0.006),thread(cuff,0.003));
+    return mix(dye,pilotCamo[3],rank)*topstitch(cuff+0.067,p.z);
+  }
+  if (upper) {
+    // Sweep the low V up over one shoulder. The back drops beneath the
+    // shoulder blades and the two suspenders meet the points of the hem.
+    float lapel = 1.379+0.26*p.x+0.082*smoothstep(0.084,0.161,p.x);
+    float plunge = 0.102*(1.0-smoothstep(0.0,0.074,abs(p.x+0.012)));
+    float neck = y-mix(lapel-plunge,1.292+0.92*x,smoothstep(0.018,0.115,p.z));
+    float crop = 1.241-0.023*smoothstep(0.015,0.080,x)-y;
+    if (neck > 0.0) return uncovered(p,neck,rough);
+    if (y < 1.105-0.018*smoothstep(0.0,0.085,-p.z)) return pilotCamo[0];
+    if (!pilotRigged && crop > 0.0) return uncovered(p,crop,rough);
+    float side = x-0.089-0.044*smoothstep(1.13,1.4,y);
+    float edge = max(max(neck+0.027,crop+0.018),side);
+    rough = 0.39;
+    dye = mix(dye,pilotCamo[1],pilotWithin(-edge,0.0))*topstitch(edge,y+p.z);
+    dye = mix(dye,pilotCamo[2],thread(neck+0.013,0.007));
+    dye = mix(dye,pilotCamo[3],thread(neck+0.005,0.002));
+    if (p.z < -0.02) dye = flightWings(dye,vec2(p.x-0.084,y-1.311-0.15*p.x),pilotCamo[3]);
+    return dye;
+  }
+  float edge = x-0.151+0.054*smoothstep(0.68,1.09,y);
+  float reinforcement = abs(y-0.534)-0.084;
+  rough = 0.38;
+  dye = mix(dye,pilotCamo[1],max(pilotWithin(reinforcement,0.0)*0.47,pilotWithin(-edge,0.0)));
+  dye = mix(dye,pilotCamo[3],thread(edge+0.005,0.002));
+  dye = mix(dye,pilotCamo[2],thread(edge-0.011,0.009));
+  return dye*standardSeams(p,false)*topstitch(edge,y)*topstitch(reinforcement,x);
+}
+// Spectre: a cutaway bodysuit under the parachute harness. The thigh
+// straps connect the high hip panels to the armored over-knee boots.
+vec3 spectrePanels(vec3 p, vec3 dye, bool upper, bool arm, float sleeve, inout float rough) {
+  float x = abs(p.x), y = p.y;
+  if (arm) {
+    if (sleeve < 0.085) return dye;
+    if (sleeve < 0.30) return uncovered(p,sleeve-0.30,rough);
+    float guard = max(abs(p.z-0.025)-0.034,0.335-sleeve);
+    return mix(pilotCamo[1],dye,pilotWithin(guard,0.0))*topstitch(guard,sleeve);
+  }
+  if (upper) {
+    float neck = x-0.084*(1.0-abs(y-1.377)/0.146);
+    float vent = max(0.037+0.135*smoothstep(1.164,1.302,y)-x,1.117-y);
+    float cut = p.z < 0.0 ? min(vent,neck) : vent;
+    if (cut < 0.0) return uncovered(p,cut,rough);
+    dye = mix(dye,graphite,pilotWithin(cut,0.014));
+    return dye*topstitch(cut-0.011,y)*topstitch(y-1.432+0.12*x,x);
+  }
+  float boot = 0.762+0.044*smoothstep(-0.04,0.075,-p.z);
+  if (y < boot) return tallBoot(p,boot,mix(graphite,dye,0.22),pilotCamo[1],rough);
+  float hip = y-0.839-0.181*smoothstep(0.025,0.187,x)+0.078*smoothstep(0.018,0.123,p.z);
+  float strap = abs(x-0.131+0.24*(y-0.81))-0.014;
+  if (hip < 0.0 && strap > 0.0) return uncovered(p,min(min(-hip,strap),y-boot),rough);
+  float seam = min(hip-0.021,strap);
+  rough = 0.42;
+  return mix(dye,graphite,pilotWithin(seam,0.0))*topstitch(seam+0.005,y+x);
+}
+// Local coordinates on the clipped sheet, in metres. The grid and shoreline
+// stay on the paper as it pivots with the pilot’s right leg.
+vec3 missionChart(vec3 p, vec3 paper) {
+  vec2 q = vec2(p.x-0.10291,(p.y-0.647)*1.013);
+  float shore = q.x-0.32*q.y+0.026*(pilotNoise(vec3(q*94.0,1.0))-0.5);
+  vec3 chart = mix(vec3(0.24,0.42,0.51),vec3(0.61,0.62,0.42),pilotWithin(shore,0.0));
+  vec2 grid = abs(fract(q/0.016)-0.5);
+  chart *= 1.0-0.25*thread(min(grid.x,grid.y),0.042);
+  float leg = q.x-0.016+0.70*abs(q.y-0.008);
+  float track = thread(leg,0.0017)*thread(q.y,0.037);
+  float fix = thread(length(q-vec2(0.016,0.008))-0.006,0.0016);
+  chart = mix(chart,vec3(0.61,0.055,0.012),max(track,fix));
+  if (q.y > 0.035) chart = mix(graphite,paper,thread(q.y-0.043,0.0018)*thread(q.x+0.018,0.022));
+  float edge = max(abs(q.x)-0.051,abs(q.y)-0.050);
+  return mix(paper,chart,pilotWithin(edge,0.0));
+}
 vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout vec3 glow) {
   vec3 p = vPilotRest;
   float x = abs(p.x), y = p.y;
+  if (part == ${rig.parts.indexOf("paper")} && (pilotStyle & ${sculptedTops}) != 0) return missionChart(p,dye);
   if (part == ${rig.parts.indexOf("tailoring")}) return pilotHardware(int(vPilotTrim + 0.5), p, rough, metal, glow);
   bool upper = part == ${rig.parts.indexOf("torso")};
   bool legs = part == ${rig.parts.indexOf("legs")};
   bool front = p.z < 0.012;
   if (part == ${rig.parts.indexOf("boots")}) {
-    rough = pilotStyle == rose ? 0.76 : 0.42;
+    rough = rolledSleeves() ? 0.76 : 0.42;
     float sole = 1.0 - smoothstep(0.031, 0.039, y);
     if (pilotStyle == showTeam || pilotStyle == pressure) {
       float stripe = abs(x - 0.103) - 0.039;
@@ -419,7 +657,7 @@ vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout v
       float lace = thread(tongue - 0.042*abs(row-0.5),0.002) * thread(tongue,0.022);
       float eyelet = length(vec2(tongue-0.021, min(row,1.0-row)*0.023));
       dye = mix(dye, pilotStyle == showTeam ? pilotCamo[0] : vec3(0.22,0.14,0.08),lace);
-      dye = mix(dye, pilotStyle == widow ? steel : brass, thread(eyelet-0.003,0.0011));
+      dye = mix(dye, steelBuckle() ? steel : brass, thread(eyelet-0.003,0.0011));
     }
     return mix(dye, graphite, sole);
   }
@@ -427,10 +665,11 @@ vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout v
     rough = 0.43;
     float wrist = dot(vec3(x,y,p.z) - vec3(0.5401,0.984,-0.0136), vec3(0.6126,-0.7658,-0.1956));
     if (pilotStyle == tank && wrist > 0.085) return graphite;
-    return mix(dye, pilotStyle == pressure || pilotStyle == widow ? graphite : brass, thread(wrist+0.012,0.0025));
+    return mix(dye, steelBuckle() ? graphite : brass, thread(wrist+0.012,0.0025));
   }
   if (!upper && !legs) return dye;
   float shoulder = 0.154 + max(1.46-y, 0.0)*0.64;
+  if ((pilotStyle & ${sculptedTops}) != 0) shoulder = 0.157 + max(1.414-y,0.0)*0.39;
   bool arm = upper && x > shoulder;
   float sleeve = dot(vec3(x,y,p.z)-vec3(0.1937,1.4804,0.0191),vec3(0.606,-0.795,0.041));
   float leg = x - 0.099;
@@ -480,7 +719,15 @@ vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout v
     float knit = mix(ribs(p.x,0.0025),ribs(p.z,0.0025),smoothstep(0.4,0.8,abs(vPilotFacing.x)));
     return ink * mix(1.0,knit,0.5) * topstitch(edge+0.01,y);
   }
-  if (pilotStyle == rose && arm && sleeve > 0.242) { rough = 0.51; return pilotSkin; }
+  if (arm && (pilotStyle & ${sculptedTops}) != 0 && sleeve > 0.521) {
+    rough = 0.43;
+    return mix(graphite,pilotTint[${rig.parts.indexOf("gloves")}].rgb,0.65)*topstitch(sleeve-0.528,p.z);
+  }
+  if (rolledSleeves() && arm && sleeve > 0.242) { rough = 0.51; return pilotSkin; }
+  if (pilotStyle == kestrel) return kestrelPanels(p,dye,upper,arm,sleeve,rough,metal);
+  if (pilotStyle == lifeline) return rescuePanels(p,dye,upper,arm,sleeve,rough,metal);
+  if (pilotStyle == corsair) return corsairPanels(p,dye,upper,arm,sleeve,rough);
+  if (pilotStyle == spectre) return spectrePanels(p,dye,upper,arm,sleeve,rough);
   if (arm) {
     seam = p.z - 0.009 - 0.018*cos(sleeve*7.1);
     if (pilotStyle == showTeam) {
@@ -495,7 +742,6 @@ vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout v
     }
     return dye * topstitch(abs(seam)-0.03,y);
   }
-  float zip = x;
   if (pilotStyle == widow) {
     float panel = smoothstep(-0.002,0.002,seam);
     float curved = y - 1.214 - 3.9*(x-0.076)*(x-0.076);
@@ -529,10 +775,10 @@ vec3 pilotSuit(int part, vec3 dye, inout float rough, inout float metal, inout v
   }
   dye *= topstitch(seam,y);
   if (upper) {
-    zip += smoothstep(-0.012,0.012,p.z);
+    float zip = x + smoothstep(-0.012,0.012,p.z);
     float teeth = thread(zip,0.003);
     dye = mix(dye,graphite,thread(zip,0.008));
-    dye = mix(dye,(pilotStyle == widow || pilotStyle == pressure ? steel : brass)*ribs(y,0.004),teeth);
+    dye = mix(dye,(steelBuckle() ? steel : brass)*ribs(y,0.004),teeth);
     metal = max(metal,0.65*teeth);
   }
   return dye;

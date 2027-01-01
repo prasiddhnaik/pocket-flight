@@ -23,6 +23,8 @@
 .pilot-controls h3:first-child { margin-top: 0; }
 .pilot-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
 .pilot-presets button, .pilot-chips button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--blue-200); border-radius: 8px; background: #fff; font-size: 12px; color: var(--ink); }
+.pilot-presets[data-suits] { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+.pilot-presets[data-suits] button { padding-inline: 7px; gap: 6px; }
 .pilot-presets i, .pilot-chips i { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0b154330; }
 .pilot-presets button:hover, .pilot-chips button:hover { border-color: var(--blue-400); }
 .pilot-presets button[aria-pressed="true"], .pilot-chips button[aria-pressed="true"] { border-color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand); color: var(--brand); }
@@ -72,6 +74,12 @@
 .pilot-foot button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 0; font-size: 12px; color: var(--blue-700); }
 .pilot-foot button:disabled { opacity: 0.4; }
 @media (prefers-reduced-motion: no-preference) { .pilot-switch::after { transition: transform 0.15s ease; } }
+@media (min-width: 761px) and (max-height: 780px) {
+  .pilot-presets, .pilot-tabs { margin-top: 10px; }
+  .pilot-controls h3 { margin: 14px 0 6px; }
+  .pilot-section { padding-block: 12px; }
+  .pilot-build { padding-block: 5px; }
+}
 @media (max-width: 760px) {
   .panel.pilot-dialog { padding: 0; width: 100%; }
   .pilot-dialog > .close-button { top: 12px; right: 12px; border-radius: 50%; background: #fff; }

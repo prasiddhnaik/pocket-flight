@@ -3,7 +3,7 @@ import * as T from "three";
 import { loadGeometryOnly } from "../scripts/geometry-loader";
 import { FarParts, farAirframes, farGeometry, looksFar, nearOf, unpackFarModel } from "../src/aircraft/far-model";
 import { partOf } from "../src/aircraft/pilot-outfit";
-import { suits, trim } from "../src/aircraft/pilot-suits";
+import { suits, trim, underHarness, underVest } from "../src/aircraft/pilot-suits";
 
 const asset = (path: string) => new URL(`../public/assets/${path}`, import.meta.url);
 const far = async (path: string) => unpackFarModel(await Bun.file(asset(path)).arrayBuffer());
@@ -79,6 +79,11 @@ test("every simplified pilot triangle stays inside one outfit part", async () =>
   const finishes = new Set([...index].filter(i => kit.getX(i) === suits.nightflare).map(i => kit.getY(i)));
   expect(finishes.has(trim.nylon)).toBe(true);
   expect(finishes.has(trim.fabric)).toBe(true);
+  const covered = underVest | underHarness;
+  for (const [mask, material] of [
+    [suits.lifeline | covered, trim.ribbing], [suits.kestrel | covered, trim.fabric],
+    [suits.corsair | covered, trim.inlay], [suits.spectre, trim.fabric],
+  ]) expect(index.some(i => kit.getX(i) === mask && kit.getY(i) === material), String(mask)).toBe(true);
 });
 
 test("detail returns when the camera comes close, and a distant view does not flicker at the edge", () => {

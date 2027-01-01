@@ -265,7 +265,7 @@ def paint_face(body, style, portrait, skin):
     uv = mesh.uv_layers.active.data
     # Match the shader's rounded throat across the neck insert and tunic.
     # The two pieces meet in the open necklines and share no vertices.
-    if style in ("redline", "offDuty", "nightflare"):
+    if style in ("redline", "offDuty", "nightflare", "lifeline", "kestrel", "corsair", "spectre"):
         torso = SOURCE["parts"].index("torso")
         insert = MANIFEST["trim"]["skin"]
         throat = {}
@@ -332,7 +332,7 @@ def fit_visor(obj, outfit):
     bm.to_mesh(mesh)
     bm.free()
     mesh.update()
-    glass = {"smoke":"#77767a","gold":"#d99a35","blue":"#2f6fd6"}[outfit["visor"]]
+    glass = {"smoke":"#77767a", "gold":"#d99a35", "blue":"#2f6fd6", "silver":"#c3cad1", "green":"#2f9a6b"}[outfit["visor"]]
     mesh.materials.append(surface(obj.name, glass, 0.116, 0.9))
     for finish in MANIFEST["visorHardware"]:
         mesh.materials.append(surface(obj.name + " • " + finish["name"], finish["color"], finish["rough"], finish["metal"]))
@@ -381,6 +381,14 @@ def wardrobe():
             "polymer": "#3a3e42", "gunmetal": "#555b63", "grip": "#2b2d30",
             "nylon": "#222228", "facing": "#1b1b20"
         }
+        if style == "lifeline":
+            finishes["ribbing"] = cloth[1]
+        elif style == "kestrel":
+            finishes["scarf"] = cloth[2]
+        elif style == "corsair":
+            finishes["fabric"] = cloth[3]
+        elif style == "spectre":
+            finishes["ivory"] = cloth[1]
         slots = {}
         finish = {v:k for k,v in MANIFEST["trim"].items()}
         kit = body.data.attributes["_KIT"].data

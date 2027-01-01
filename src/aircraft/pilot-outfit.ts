@@ -1,6 +1,6 @@
 import * as T from "three";
 import rig from "./pilot-rig.json";
-import { fittedLegs, headgear, optic, suits, underVest, underCollar, underHarness, visorHardware, type Suit } from "./pilot-suits";
+import { fittedLegs, headgear, optic, sculptedTops, suits, underVest, underCollar, underHarness, visorHardware, type Suit } from "./pilot-suits";
 import { necklineNormals, suitMaterial } from "./pilot-suit-material";
 import { weaveTextiles } from "./pilot-textiles";
 import { poseMorphs } from "./pilot-skeleton";
@@ -167,7 +167,7 @@ export const presets: { name: string; outfit: Outfit; includesBuild?: boolean }[
   { name: "Island hopper", outfit: { ...defaultOutfit, pattern: "solid", camo: palettes[6].colors, scale: 1, tints: { helmet: "#eab34c", mask: "#34373c", vest: "#2c4356", harness: "#2f3a44", collar: "#e67862", gloves: "#7a5636", boots: "#5a3f28" }, gear: { ...jetGear, mask: false, vest: false, harness: false, kneeboard: true, holster: false }, visor: "silver", patch: "compass", callsign: "" } },
 ];
 
-/** The complete looks from the two costume sheets. Accessories can still be changed individually. */
+/** Complete looks for the locker. Accessories can still be changed individually. */
 type Look = {
   suit: Suit;
   name: string;
@@ -177,8 +177,11 @@ type Look = {
   leather: string;
   boots?: string;
   gloves?: string;
+  emblem?: PatchId;
   visor?: VisorId;
   design?: DesignId;
+  finish?: FinishId;
+  pattern?: PatternId;
   patch?: PatchId;
   gear: Partial<Outfit["gear"]>;
 };
@@ -197,15 +200,27 @@ const designsForWomen: Look[] = [
     shell: "#f0ede6", stripe: ["#8997a2", "#282a31"], design: "twin", visor: "blue", leather: "#4c5257", boots: "#dededb", gloves: "#dededb", patch: "chevrons", gear: { vest: false, knife: false, watch: false, holster: false } },
   { suit: "nightflare", name: "Nightflare", colors: ["#980d2b", "#59091d", "#8e0f28", "#520d21"],
     shell: "#831426", stripe: ["#e5b574", "#431325"], design: "twin", leather: "#271c22", patch: "none", gear: { vest: false, harness: false, knife: false, watch: false, holster: false } },
+  { suit: "lifeline", name: "Lifeline", colors: ["#cf4c20", "#303e3e", "#d4dccf", "#efae28"],
+    shell: "#e8e5cf", stripe: ["#c44220", "#27352f"], design: "flash", finish: "satin", visor: "blue", leather: "#484934", emblem: "wings",
+    patch: "compass", gear: { vest: false, harness: false, strobe: true, holster: false, kneeboard: true, watch: false } },
+  { suit: "kestrel", name: "Kestrel", pattern: "digital", colors: ["#97815a", "#524f36", "#c2a16b", "#524030"],
+    shell: "#756743", stripe: ["#ddd1ad", "#433b2d"], design: "twin", finish: "matte", leather: "#423522", gloves: "#493425", boots: "#513b2a",
+    patch: "none", emblem: "star", gear: { vest: false, harness: false, knife: false } },
+  { suit: "corsair", name: "Corsair", colors: ["#344b60", "#142332", "#798b95", "#da9e38"],
+    shell: "#e5e6dc", stripe: ["#1b3048", "#d59429"], design: "chevrons", visor: "silver", leather: "#222930", gloves: "#1b2430", boots: "#161d24",
+    patch: "none", emblem: "wings", gear: { vest: false, harness: false, knife: false, holster: false, kneeboard: true, watch: false } },
+  { suit: "spectre", name: "Spectre", pattern: "fleck", colors: ["#39443d", "#1c2221", "#9eab86", "#5e6956"],
+    shell: "#272e2a", stripe: ["#637058", "#181d1a"], design: "split", finish: "matte", visor: "green", leather: "#56583f", gloves: "#1d211e", boots: "#1e211d",
+    patch: "none", emblem: "bolt", gear: { vest: false, goggles: true, watch: false } },
 ];
 export const flightSuits = [
   presets.find(({ name }) => name === "Valkyrie")!,
-  ...designsForWomen.map(({ suit, name, colors, shell, stripe, leather, boots, gloves, visor, design, patch, gear }) => ({
+  ...designsForWomen.map(({ suit, name, colors, shell, stripe, leather, boots, gloves, emblem, visor, design, finish, pattern, patch, gear }) => ({
     name, includesBuild: true,
     outfit: {
-      ...defaultWoman, suit, camo: colors, patch: patch ?? "wings", visor: visor ?? "gold",
+      ...defaultWoman, suit, pattern: pattern ?? defaultWoman.pattern, camo: colors, patch: patch ?? "wings", visor: visor ?? "gold",
       build: suit === "nightflare" ? { ...defaultWoman.build, bust: 0.77, shoulders: -0.48, hips: 0.84 } : defaultWoman.build,
-      helmet: { ...defaultWoman.helmet, design: design ?? "stripe", colors: stripe, emblem: "none" as const },
+      helmet: { ...defaultWoman.helmet, design: design ?? "stripe", finish: finish ?? defaultWoman.helmet.finish, colors: stripe, emblem: emblem ?? "none" as const },
       tints: { ...defaultWoman.tints, helmet: shell, vest: colors[0], harness: leather, gloves: gloves ?? "#241f20", boots: boots ?? "#251f20" },
       gear: { ...defaultWoman.gear, ...gear },
     },
@@ -342,14 +357,14 @@ export function wornOf(whole: T.BufferGeometry, hidden = hiddenParts(), suit = c
   // also needs a close fit across the back of Nightflare's loose bomber.
   const closedBomber = style === suits.nightflare && !!(covered & (underVest | underHarness));
   const openJacket = (style === suits.redline && !(covered & underVest)) || (style === suits.nightflare && !closedBomber);
-  const torsoMask = openJacket ? style : 0;
+  const useTunic = openJacket || !!(style & sculptedTops);
   const visible: OutfitRun[] = [];
   let count = 0;
   for (const run of kept.runs) {
     const { part, mask } = run;
     if (hidden & (1 << part)) continue;
     if (kit && part === torso) {
-      if (mask !== torsoMask) continue;
+      if (useTunic ? !(mask & style) : mask !== 0) continue;
     } else if (mask && mask !== headgear) {
       if (!(mask & style) || mask & covered) continue;
       if (closedBomber && (mask === suits.nightflare || mask & underCollar)) continue;
@@ -422,17 +437,18 @@ export function shape(mesh: T.Mesh, { figure, build, tailored, gear, suit, inSea
   const amounts = [figure === "woman" ? 1 : 0, ...builds.map((size) => ("only" in size && size.only !== figure ? 0 : build[size.id])), figure === "woman" && tailored ? 1 : 0];
   amounts.forEach((amount, i) => (mesh.morphTargetInfluences![i] = amount));
   if (figure === "man") mesh.morphTargetInfluences.fill(0, amounts.length);
-  const apply = (id: (typeof morphs)[number], on: boolean) => {
+  const apply = (id: (typeof morphs)[number], on: boolean, weight = 1) => {
     const index = mesh.morphTargetDictionary?.[id];
-    if (index !== undefined) mesh.morphTargetInfluences![index] = figure === "woman" && on ? 1 : 0;
+    if (index !== undefined) mesh.morphTargetInfluences![index] = figure === "woman" && on ? weight : 0;
   };
   // The visor rim is cut to fit the top of the oxygen mask. Without one, either pilot lowers it over the eyes.
   const lowered = mesh.morphTargetDictionary?.woman;
   if (mesh.name === "Pilot_visor" && lowered !== undefined) mesh.morphTargetInfluences[lowered] = gear?.mask ? 0 : 1;
-  apply("bareArms", suit === "offDuty");
-  apply("nightflareWaist", suit === "nightflare" && !gear?.vest && !gear?.harness);
-  apply("rolledSleeves", suit === "rose");
-  apply("harnessWithoutVest", !!gear?.harness && !gear.vest);
+  apply("bareArms", suit === "offDuty" || suit === "kestrel" || suit === "corsair" || suit === "spectre");
+  apply("nightflareWaist", (suit === "nightflare" || suit === "lifeline" || suit === "corsair") && !gear?.vest && !gear?.harness);
+  apply("rolledSleeves", suit === "rose" || suit === "lifeline");
+  // Full take-up buries the waist strap in Spectre's exposed flank.
+  apply("harnessWithoutVest", !!gear?.harness && !gear.vest, suit === "spectre" ? 0.76 : 1);
   apply("fittedWebbing", !!suit && !!(suits[suit] & fittedLegs));
   apply("jacketLap", !!inSeat && suit === "offDuty");
 }
@@ -921,21 +937,21 @@ function dressCloth(material: T.MeshStandardMaterial) {
         else if (pilotId == ${rig.parts.indexOf("tailoring")} || pilotStyle > 1)
           pilotDye = pilotSuit(pilotId, pilotDye, suitRough, suitMetal, suitGlow);
         else if (pilotId == ${rig.parts.indexOf("head")}) pilotDye = pilotHood(vPilotRest, pilotDye, suitRough);
-        if (pilotStyle > 1 && pilotStyle != tank && pilotStyle != nightflare && pilotId == ${rig.parts.indexOf("torso")}) pilotDye = pilotArmhole(pilotDye);
+        if (pilotStyle > 1 && pilotStyle != tank && pilotStyle != nightflare && (pilotStyle & ${sculptedTops}) == 0 && pilotId == ${rig.parts.indexOf("torso")}) pilotDye = pilotArmhole(pilotDye);
         float pilotWeave = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / ${rig.neutral.toFixed(4)};
         float pilotMetal = smoothstep(0.35, 0.75, texture2D(metalnessMap, vMetalnessMapUv).b);
         diffuseColor.rgb = mix(pilotDye * pilotWeave, diffuseColor.rgb, pilotMetal);
         if (pilotFaceVisible || thighRig || pilotId == ${rig.parts.indexOf("tailoring")}) diffuseColor.rgb = pilotDye;
-        bool bareSkin = pilotId == ${rig.parts.indexOf("torso")} && (
+        bool bareSkin = exposedPanel || (pilotId == ${rig.parts.indexOf("torso")} && (
           (pilotStyle == nightflare && !pilotRigged) ||
-          ((pilotStyle == tank || pilotStyle == rose) && suitRough == 0.51) ||
+          ((pilotStyle == tank || rolledSleeves()) && suitRough == 0.51) ||
           (pilotStyle == redline && abs(vPilotRest.x) < 0.135 && vPilotRest.y > 1.18 && vPilotRest.z < 0.067)
-        );
+        ));
         bool tailoredLeg = pilotId == ${rig.parts.indexOf("legs")} && (pilotStyle & ${fittedLegs}) != 0;
         if (suitRough >= 0.0 && pilotId < 4) {
           diffuseColor.rgb = bareSkin ? pilotDye : pilotDye * mix(1.0, pilotWeave, tailoredLeg ? 0.09 : 0.58);
         }
-        bool pilotClasp = pilotCut == 2 && pilotStyle != ${suits.widow} && pilotStyle != ${suits.altitude} && int(vPilotPart + 0.5) == ${rig.parts.indexOf("harness")}
+        bool pilotClasp = pilotCut == 2 && !steelBuckle() && int(vPilotPart + 0.5) == ${rig.parts.indexOf("harness")}
           && vPilotRest.z < -0.114 && abs(vPilotRest.x) < 0.024 && abs(vPilotRest.y - 1.292) < 0.027;
         if (pilotClasp) diffuseColor.rgb = vec3(0.68, 0.35, 0.095) * pilotWeave;`)
       .replace("#include <metalnessmap_fragment>", /* glsl */ `#include <metalnessmap_fragment>

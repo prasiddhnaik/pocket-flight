@@ -8,9 +8,16 @@ export const suits = {
   offDuty: 32,
   altitude: 64,
   nightflare: 2048, // Bits 7–10 are reserved for gear coverage and headgear.
+  lifeline: 4096,
+  kestrel: 8192,
+  corsair: 16384,
+  spectre: 32768,
 } as const;
 export type Suit = keyof typeof suits;
-export const fittedLegs = suits.valkyrie | suits.widow | suits.redline | suits.afterburner | suits.altitude | suits.nightflare;
+/** These tops use the subdivided neckline originally cut for Redline. */
+export const sculptedTops = suits.lifeline | suits.kestrel | suits.corsair | suits.spectre;
+export const dippedBelt = suits.redline | suits.nightflare | suits.lifeline | suits.corsair;
+export const fittedLegs = suits.valkyrie | suits.widow | suits.redline | suits.afterburner | suits.altitude | suits.nightflare | sculptedTops;
 /** The mesh builder and shader trace the same opening in bind-pose metres. */
 export const redlineCut = { base: 1.236, widest: 1.392, collar: 1.523, width: 0.092, fold: 0.026, lace: 0.01 } as const;
 export const trim = {

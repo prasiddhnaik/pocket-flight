@@ -25,13 +25,13 @@ export function lockerEyes(seconds: number) {
  * The same clock drives these angles for the live locker, stills and animation samples. */
 export function lockerPose(outfit: Outfit, seconds = 0): PilotPose {
   const { figure, suit, build, gear } = outfit;
-  const man = figure === "man", red = suit === "redline";
+  const man = figure === "man", leftHip = suit === "redline" || suit === "lifeline";
   const tactical = !man && !suit, onStrap = gear.harness && gear.vest && !gear.collar;
   const t = Number.isFinite(seconds) ? seconds : 0;
-  const phase = 2 * Math.PI * t / (man ? 4.6 : tactical ? 3.8 : red ? 5.1 : 4.25);
+  const phase = 2 * Math.PI * t / (man ? 4.6 : tactical ? 3.8 : leftHip ? 5.1 : 4.25);
   const breath = Math.sin(phase) + 0.13 * Math.sin(phase * 2);
-  const sway = Math.sin(phase * 0.42) * (red ? 1.8 : tactical ? 0.6 : 1.15);
-  const gaze = Math.sin(phase * 0.6) ** 3 * (red ? 6 : tactical ? 8 : 4);
+  const sway = Math.sin(phase * 0.42) * (leftHip ? 1.8 : tactical ? 0.6 : 1.15);
+  const gaze = Math.sin(phase * 0.6) ** 3 * (leftHip ? 6 : tactical ? 8 : 4);
   const rise = 0.95 * breath;
   const clearance = 2.5 * Math.max(0, build.arms, build.hips) - 2 * build.shoulders;
 
@@ -70,7 +70,7 @@ export function lockerPose(outfit: Outfit, seconds = 0): PilotPose {
 
   // The left glove rests against the dipped belt, shoulders turned away
   // from the weight-bearing hip. Keep her standing foot placement intact.
-  if (suit === "nightflare") return {
+  if (suit === "nightflare" || suit === "corsair") return {
     joints: {
       ...poses.herStand.joints,
       spine: { bend: -5, spread: 6 + sway, twist: -6 },
@@ -84,7 +84,7 @@ export function lockerPose(outfit: Outfit, seconds = 0): PilotPose {
       fingers: [0.66, -0.62, -0.56] } },
     hands: { L: poses.herStand.hands.L, R: loose },
   };
-  if (red) return {
+  if (leftHip) return {
     joints: {
       ...poses.herStand.joints,
       spine: { bend: -4, spread: 7 + sway, twist: -5 },
@@ -94,7 +94,7 @@ export function lockerPose(outfit: Outfit, seconds = 0): PilotPose {
       clavicle_L: { bend: -3, spread: 1 + rise }, clavicle_R: { bend: 1, spread: -4 + rise },
       upperarm_R: { spread: -30 + clearance, bend: -5 }, forearm_R: { bend: 16 + breath, twist: -8 },
     },
-    arms: { L: { ...poses.herStand.arms.L, wrist: [-0.195 - build.waist * 0.016 - (gear.vest ? 0.036 : 0), 1.075, -0.067] } },
+    arms: { L: { ...poses.herStand.arms.L, wrist: [-0.195 - build.waist * 0.016 - (gear.vest ? 0.036 : 0), 1.075, suit === "lifeline" ? -0.053 : -0.067] } },
     hands: { L: poses.herStand.hands.L, R: loose },
   };
 

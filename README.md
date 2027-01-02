@@ -151,6 +151,8 @@ Each aircraft has its own folder under `src/aircraft/`. Start there when changin
 | [Stormbird](src/aircraft/stormbird/) | Design and mass budget, systems, landing gear, configuration, measured geometry, contacts, kinematics, and mechanisms |
 | [Tern 27](src/aircraft/tern/) | Animated model bindings, wheel motion, contacts, instrument readout and timed effects. The jet uses Peregrine-based handling. The sandbox uses the four wing mounts, while free flight retains the staged L and V animations. |
 
+The [HX-48 Petrel](assets/petrel48/README.md) is kept as an editable Blender model only. The game doesn't load it.
+
 For a jet with its own flight model, follow the existing `design.ts`, `systems.ts`, and `landing-gear.ts` pattern. The design file groups that aircraft's component mass budget, geometry, aerodynamic coefficients, and propulsion data. Keep aircraft-specific parts in the jet's folder.
 
 The aircraft root owns shared assembly (`aircraft.ts`), mass calculations and the fleet design registry (`aircraft-design.ts`), shared gear contact calculations (`landing-gear.ts`), the systems registry, materials, cockpit displays, and jet helpers. Existing registry exports remain available to simulation and lab callers. Shared calibration datasets remain at the root; browser model assets retain their existing paths under `public/assets/`.

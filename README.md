@@ -1,12 +1,214 @@
-<h1 align="center"><img src="docs/readme/banner.svg" alt="Pocket Flight: fly Palm Bay, inspect the aircraft, and turn a replay into a film." width="100%"></h1>
+<h1 align="center"><img src="docs/readme/banner.svg" alt="Pocket Flight. Fly. Fight. Film. A map of Palm Bay with the island loop route." width="100%"></h1>
 
-Pocket Flight is a browser flight game with eight aircraft, missions, free flight, a glass instrument HUD, adaptive audio, and Scene Studio. A separate private wind-tunnel app uses the shared aircraft and flight models for experiments and inspection.
+Pocket Flight is a flight game for desktop browsers: take off from an island runway, fight drones from a fighter jet, then turn the recorded flight into a film.
+
+**[Play Pocket Flight](https://pocket-flight.vercel.app)** · [How to play](#how-to-play) · [Aircraft](#aircraft) · [Scene Studio](#scene-studio) · [For developers](#run-locally)
+
+<img src="docs/readme/island-loop.jpg" alt="The Heron banks over the Palm Bay runway toward a gold checkpoint ring, with flight instruments along the bottom of the screen." width="100%">
+
+Play on a desktop computer with a keyboard and a browser that supports WebGL. There is nothing to install.
+
+## What you can do
+
+The menu has three screens.
+
+- **Fly.** Eight missions, from a first takeoff to an engine-out landing, plus free flight with no clock.
+- **Fight.** Stormwatch: clear six drones in three minutes. There is also a weapons sandbox, with launches from USS Nimitz.
+- **Film.** Flights are recorded. Open one in Scene Studio, cut it, choose the cameras and export a video.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/readme/stormwatch.jpg" alt="A Tern 27 releases flares over Anvil Key while tracking a drone in Stormwatch." width="100%"><br>Stormwatch: flares defeat a missile over Anvil Key</td>
+    <td width="50%"><img src="docs/readme/carrier.jpg" alt="An F-14A Tomcat on the deck of USS Nimitz with deck crew nearby." width="100%"><br>Weapons sandbox: the F-14A on USS Nimitz</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/readme/canyon.jpg" alt="The Finch flies through a checkpoint ring between two green peaks." width="100%"><br>Between the peaks: a ring run through the canyon</td>
+    <td width="50%"><img src="docs/readme/cockpit.jpg" alt="The view from the Finch cockpit over the island, with working screens and gauges." width="100%"><br>The Finch cockpit, with working screens and gauges</td>
+  </tr>
+</table>
+
+| Mission | What you do | Level |
+| --- | --- | --- |
+| First light | Take off, follow the coast and land | Easy |
+| Final approach | Practice landing at Palm Bay | Easy |
+| The island loop | Follow nine rings around the islands | Easy |
+| Between the peaks | Fly low through the canyon | Medium |
+| A small arrival | Land on a 245 m runway | Medium |
+| Postcard express | Race the clock through the rings | Medium |
+| Quiet skies | Glide to a landing with the engine out | Hard |
+| Against the breeze | Land in a crosswind | Hard |
+| Nowhere to be | Explore freely | Relaxed |
+
+## Aircraft
+
+There are eight aircraft. The Finch also has an armed version, the Finch A-2.
+
+<table>
+  <tr>
+    <td width="25%"><img src="docs/readme/aircraft-finch.jpg" alt="Finch U-2" width="100%"><br><b>Finch U-2</b><br>Propeller trainer</td>
+    <td width="25%"><img src="docs/readme/aircraft-heron.jpg" alt="Heron UT-9" width="100%"><br><b>Heron UT-9</b><br>Utility turboprop</td>
+    <td width="25%"><img src="docs/readme/aircraft-aurelia.jpg" alt="Aurelia S32" width="100%"><br><b>Aurelia S32</b><br>Civilian jet</td>
+    <td width="25%"><img src="docs/readme/aircraft-peregrine.jpg" alt="Peregrine HX-27" width="100%"><br><b>Peregrine HX-27</b><br>Fighter</td>
+  </tr>
+  <tr>
+    <td width="25%"><img src="docs/readme/aircraft-stormbird.jpg" alt="Stormbird HX-40" width="100%"><br><b>Stormbird HX-40</b><br>Fighter</td>
+    <td width="25%"><img src="docs/readme/aircraft-tern.jpg" alt="Tern 27" width="100%"><br><b>Tern 27</b><br>Fighter, with an airshow</td>
+    <td width="25%"><img src="docs/readme/aircraft-f15c.jpg" alt="F-15C Eagle" width="100%"><br><b>F-15C Eagle</b><br>Fighter</td>
+    <td width="25%"><img src="docs/readme/aircraft-tomcat.jpg" alt="F-14A Tomcat" width="100%"><br><b>F-14A Tomcat</b><br>Carrier fighter</td>
+  </tr>
+</table>
+
+Look around any of them, and work their moving systems, in the [aircraft viewer](https://pocket-flight.vercel.app/aircraft.html?aircraft=f15c).
+
+## How to play
+
+### Your first flight
+
+1. On **Fly**, press **Start flight**. The first mission is **First light**, a runway departure.
+2. Hold <kbd>Shift</kbd> for power.
+3. At the rotation speed shown in the HUD, gently hold <kbd>↓</kbd> or <kbd>S</kbd> to raise the nose.
+4. With flight assist on, hold a bank input to turn. Release it to level the wings.
+5. Hold <kbd>X</kbd> for smaller keyboard corrections.
+
+Use **Change mission** for **Final approach** to practice landing, or **Nowhere to be** to explore freely.
+
+### Landing
+
+1. Aim for two white lights and two red. More white means high, more red means low.
+2. Steer with the green circle. It shows your direction of travel over the ground, which can differ from where the nose points in a crosswind.
+3. Ease the nose up at the flare cue and close the throttle with <kbd>Ctrl</kbd>.
+4. Hold <kbd>B</kbd> after touchdown.
+
+**AGL** is height above the ground. **MSL** is altitude above sea level. In **Quiet skies**, use the glide speed shown for your aircraft, then slow for landing. Automatic gear and flaps and flight assistance can be changed independently in Settings.
+
+### Flight controls
+
+| Action | Input |
+| --- | --- |
+| Raise / lower nose | <kbd>↓</kbd> <kbd>S</kbd> / <kbd>↑</kbd> <kbd>W</kbd> |
+| Bank left / right | <kbd>←</kbd> <kbd>A</kbd> / <kbd>→</kbd> <kbd>D</kbd> |
+| Rudder | <kbd>Q</kbd> / <kbd>E</kbd> |
+| More / less throttle | <kbd>Shift</kbd> / <kbd>Ctrl</kbd>, or the HUD slider |
+| Speed brake (jets), wheel brakes | Hold <kbd>B</kbd> or <kbd>Space</kbd> |
+| Fine control: ¼ pitch, bank, rudder and trim | Hold <kbd>X</kbd> |
+| Elevator trim, with flight assist off | <kbd>[</kbd> and <kbd>]</kbd> |
+| Change camera | <kbd>C</kbd> |
+| Look around | Hold the right mouse button and drag |
+| Zoom in the cockpit view | Hold <kbd>Z</kbd> |
+| Pause or resume | <kbd>Esc</kbd> or <kbd>P</kbd> |
+| Restart flight | <kbd>R</kbd> |
+| Toggle sound | <kbd>M</kbd> |
+
+Touch controls are available in the flight HUD. Studio uses its own editing shortcuts.
+
+### Stormwatch
+
+Open **Fight**, select **Start Stormwatch**, choose a fighter and launch. You start airborne over Anvil Key, with assisted arcade handling, and have three minutes to clear six drones.
+
+| Action | Input |
+| --- | --- |
+| Steer | <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows |
+| Pursue the target | Hold <kbd>Space</kbd> |
+| Tighten a turn / accelerate | <kbd>B</kbd> / <kbd>Shift</kbd> |
+| Next target | <kbd>T</kbd> |
+| Cannon | Hold <kbd>J</kbd> |
+| Rocket / locked missile | <kbd>K</kbd> / <kbd>L</kbd> |
+| Swap missile | <kbd>N</kbd> |
+| Release flares on a missile warning | <kbd>V</kbd> |
+| Chase or cockpit view | <kbd>C</kbd> |
+
+- Empty missile rails reload in six seconds. Flares recharge in eight.
+- Chain kills within ten seconds for extra points.
+- Clear a wave without pursuing with <kbd>Space</kbd> for 400 extra points.
+- Osprey can decoy a long shot once.
+
+<details>
+<summary><b>Missiles</b>: which aircraft carries what</summary>
+
+<br>
+
+| Missile | Carried by | How it behaves |
+| --- | --- | --- |
+| Rime II | F-15C, Peregrine | Short-range heat seeker with a wide view and hard turns |
+| Halcyon | F-15C, Peregrine | Long-range ramjet that finds its target again after flares |
+| Jolt | F-15C, Stormbird | Experimental. Drops unlit, surges ahead and makes short sideways kicks through sweeping turns |
+| Rime | The other armed aircraft | The original missile |
+
+<kbd>L</kbd> fires whichever suits the distance, and the HUD names it. Halcyon takes over beyond about 1,200 m. <kbd>N</kbd> swaps missiles; Jolt is otherwise kept until the rest are gone.
+
+</details>
+
+<details>
+<summary><b>Tern 27</b>: weapons sandbox and airshow</summary>
+
+<br>
+
+**Weapons sandbox.** [Open the Tern 27](https://pocket-flight.vercel.app/?aircraft=tern) (`/?aircraft=tern`) and select **Fight**, then **Weapons sandbox**, for a USS Nimitz launch. The mission picker also offers the Anvil Key runway.
+
+- Hold <kbd>Shift</kbd> to launch.
+- <kbd>J</kbd> fires the gun, <kbd>K</kbd> a Sable training rocket, and <kbd>L</kbd> a Rime missile after a drone lock. Each wing carries one of each.
+- Stop on a runway to rearm.
+- <kbd>C</kbd> cycles the cockpit and wing views. Hold <kbd>Z</kbd> in the cockpit for the instruments.
+
+**Airshow.** Open the same aircraft and choose **Fly the debut**.
+
+- <kbd>Space</kbd> performs the highlighted action. <kbd>C</kbd> cycles views, <kbd>Z</kbd> shows the instruments, <kbd>G</kbd> moves the gear and <kbd>T</kbd> makes smoke.
+- Fly through the six rings with the normal steering keys or engage **Line assist**. Manual steering cancels the assist.
+- In Kite display, <kbd>L</kbd> runs one staged pass and <kbd>V</kbd> runs all remaining passes.
+- <kbd>R</kbd> retries the current act. <kbd>Esc</kbd> pauses and offers six practice starts.
+- **Watch debut** plays the original film separately.
+
+</details>
+
+<details>
+<summary><b>F-14A Tomcat</b>: carrier launch and landing</summary>
+
+<br>
+
+[Open the Tomcat](https://pocket-flight.vercel.app/?aircraft=tomcat) (`/?aircraft=tomcat`). Land departures and free flight start in the pilot seat.
+
+**Launch.** Select **Fight**, then **Weapons sandbox**, to start aboard USS Nimitz off Anvil Key. The mission picker also offers the Anvil Key runway under **Weapons sandbox**.
+
+1. Hold <kbd>Shift</kbd> to bring the engines up to launch power. Release <kbd>B</kbd> or <kbd>Space</kbd> if holding the brakes.
+2. The catapult releases automatically, and flight assist raises the nose at the bow.
+3. For manual flight, ease back with <kbd>↓</kbd> or <kbd>S</kbd> when the HUD prompts you.
+
+The on-screen controls show the keyboard shortcuts and remaining rounds. The carrier starts in chase view. Press <kbd>C</kbd> for the cockpit and <kbd>C</kbd> again for a low landing view. Hold <kbd>Z</kbd> to zoom.
+
+**Land.** Select **Carrier landing** to practice with the gear and hook down. In normal flight, press <kbd>H</kbd> or tap **HOOK** to lower the tailhook.
+
+1. Cross the wires on the angled deck from the stern.
+2. A catch idles the throttle and brakes the jet.
+3. Press <kbd>H</kbd> again once stopped to release the wire.
+
+**Inspect.** In the [gear view](https://pocket-flight.vercel.app/aircraft.html?aircraft=tomcat&view=gear) (`/aircraft.html?aircraft=tomcat&view=gear`):
+
+- Switch between Clean and Landing to cycle the gear. Orbit or use Overview to inspect wing sweep.
+- In **Cannon**, use **Hold to spin** to preview the animation on the jet, or check **Isolate cannon** to orbit the model on its own.
+- Select **Rocket pods** for a close-up of the sandbox pods.
+
+</details>
+
+## Scene Studio
+
+<img src="docs/readme/studio.jpg" alt="Scene Studio with a recorded Heron flight in the preview, the timeline below it and clip settings on the right." width="100%">
+
+Studio edits the flights you have flown. Open it from **Film** in the menu.
+
+- Trim, split and re-time clips on a timeline.
+- Use follow, orbit, side, front or wide shots, or keyframe your own camera.
+- Import models, images and audio, and animate objects in the scene.
+- Export MP4 or WebM, according to browser support.
+
+Films are saved in your browser. Use **Backup** before you clear site data or move to another browser. See the [video walkthrough](https://pocket-flight.vercel.app/scene-studio-guide.html) and the [manual](https://pocket-flight.vercel.app/scene-studio-manual.html).
+
+<br>
+
+<img src="docs/readme/developers.svg" alt="For developers" width="100%">
 
 **TypeScript · React · Three.js · Vite · Bun**
 
-[Run locally](#run-locally) · [Find the code](#find-the-code) · [Development checks](#development-checks) · [Saved projects](#saved-projects) · [Agent guide](AGENTS.md)
-
-<img src="docs/readme/divider-run-locally.svg" alt="" width="100%">
+[Run locally](#run-locally) · [Find the code](#find-the-code) · [Development checks](#development-checks) · [Hosting](#hosting) · [Saved projects](#saved-projects) · [Agent guide](AGENTS.md)
 
 ## Run locally
 
@@ -17,65 +219,39 @@ bun install
 bun run dev
 ```
 
-Open the local URL printed by Vite. The menu has three screens: **Fly**, **Fight** and **Film**. On **Fly**, press **Start flight** for **First light**, a runway departure. Use **Change mission** for **Final approach** to practice landing, or **Nowhere to be** to explore freely. Hold **Shift** for power and gently hold **↓ / S** to raise the nose at the rotation speed shown in the HUD. With flight assist on, hold a bank input to turn and release it to level the wings. Hold **X** for smaller keyboard corrections.
-
-On final, aim for two white lights and two red. More white means high, more red means low. The green circle shows your direction of travel over the ground, which can differ from where the nose points in a crosswind. **AGL** measures height above the ground and **MSL** measures altitude above sea level. Ease the nose up at the flare cue, close the throttle with **Ctrl** and hold **B** after touchdown. Automatic gear and flaps and flight assistance can be changed independently in Settings. In **Quiet skies**, use the glide speed shown for your aircraft, then slow for landing.
+Open the local URL printed by Vite.
 
 The game requires a browser with WebGL. Runtime assets are already under `public/`; ordinary development does not require Blender, Python, API keys, or an application server beyond Vite.
 
-<img src="docs/readme/fleet.svg" alt="The fleet: Finch U-2, Aurelia S32, Peregrine HX-27, Stormbird HX-40, Heron UT-9 and F-15C." width="100%">
+### Pages
 
-| Experience                          | Local route                                             |
-| ----------------------------------- | ------------------------------------------------------- |
-| Game, HUD, replay, and Scene Studio | `/` — open Studio from **Film** in the menu                      |
-| Stormwatch | Open **Fight**, select **Start Stormwatch**, choose a fighter and launch. Clear six drones in three minutes over Anvil Key. This mission uses assisted arcade handling and starts airborne. Steer with **WASD** or arrows. Hold **Space** to pursue, **B** to tighten a turn or **Shift** to accelerate. **T** cycles targets. Hold **J** for cannon fire, press **K** for a rocket or **L** to launch a locked missile. Empty missile rails reload in six seconds. Press **V** on a missile warning to release flares, then allow eight seconds to recharge. Chain kills within ten seconds for extra points. Clear a wave without pursuing with **Space** for 400 extra points. Osprey can decoy a long shot once. **C** switches between chase and cockpit. |
-| Missiles | The F-15C and Peregrine carry the Rime II, a short-range heat seeker with a wide view and hard turns, and the Halcyon, a long-range ramjet that finds its target again after flares. **L** fires whichever suits the distance; the HUD names it. Halcyon takes over beyond about 1,200 m. The F-15C and Stormbird carry the Jolt, an experimental missile that drops unlit, surges ahead and makes short sideways kicks through sweeping turns. **N** swaps missiles; Jolt is otherwise kept until the rest are gone. The other aircraft keep the original Rime. |
-| Tern 27 fighter | Open `/?aircraft=tern` and select **Fight**, then **Weapons sandbox**, for a USS Nimitz launch. The mission picker also offers the Anvil Key runway. Hold **Shift** to launch. Use **J** for the gun, **K** for a Sable training rocket and **L** for a Rime missile after a drone lock. Each wing carries one of each. Stop on a runway to rearm. **C** cycles the cockpit and wing views. Hold **Z** in the cockpit for the instruments. |
-| Tern 27 airshow | Open `/?aircraft=tern` and choose **Fly the debut**. Use **Space** for the highlighted action, **C** to cycle views, **Z** for the instruments, **G** for gear and **T** for smoke. Fly through the six rings with the normal steering keys or engage **Line assist**. Manual steering cancels the assist. In Kite display, **L** runs one staged pass and **V** runs all remaining passes. **R** retries the current act. **Esc** pauses and offers six practice starts. **Watch debut** plays the original film separately. |
-| F-14A Tomcat | `/?aircraft=tomcat` starts in the pilot seat for land departures and free flight. Select **Fight**, then **Weapons sandbox**, to start aboard USS Nimitz off Anvil Key. Hold **Shift** to bring the engines up to launch power. Release **B** or **Space** if holding the brakes. The catapult releases automatically. Flight assist raises the nose at the bow. For manual flight, ease back with **↓** or **S** when the HUD prompts you. The mission picker also offers the Anvil Key runway under **Weapons sandbox**. Its on-screen controls show the keyboard shortcuts and remaining rounds. The carrier starts in chase view. Press **C** for the cockpit and **C** again for a low landing view. Select **Carrier landing** to practice with the gear and hook down. In normal flight, press **H** or tap **HOOK** to lower the Tomcat’s tailhook. Cross the wires on the angled deck from the stern. A catch idles the throttle and brakes the jet. Press **H** again once stopped to release the wire. Hold Z to zoom. In `/aircraft.html?aircraft=tomcat&view=gear`, switch between Clean and Landing to cycle the gear. Orbit or use Overview to inspect wing sweep. In **Cannon**, use **Hold to spin** to preview the animation on the jet or check **Isolate cannon** to orbit the model on its own. Select **Rocket pods** for a close-up of the sandbox pods. |
-| Fleet aircraft viewer | `/aircraft.html?aircraft=f15c` — inspect all eight aircraft and their moving systems |
-| Finch U-2 viewer                    | `/hangar.html`                                          |
-| Aurelia S32 viewer                  | `/civilian.html`                                        |
-| Aurelia Phenom-based reconstruction | `/aurelia-reference.html` — enlarged airframe, original-size fittings, mechanisms, animated cockpit and cabin inspection |
-| Peregrine HX-27 viewer              | `/jet.html`                                             |
-| Stormbird HX-40 viewer              | `/stormbird.html`                                       |
-| Heron UT-9 utility turboprop viewer | `/heron.html`                                          |
-| Palm Bay scenery viewer             | `/scenery.html`                                         |
-| Studio walkthrough and manual       | `/scene-studio-guide.html`, `/scene-studio-manual.html` |
+| Page | Local route |
+| --- | --- |
+| Game, HUD, replay and Scene Studio | `/` |
+| Viewer for all eight aircraft and their moving systems | `/aircraft.html?aircraft=f15c` |
+| Finch U-2 viewer | `/hangar.html` |
+| Aurelia S32 viewer | `/civilian.html` |
+| Aurelia Phenom-based reconstruction | `/aurelia-reference.html` |
+| Peregrine HX-27 viewer | `/jet.html` |
+| Stormbird HX-40 viewer | `/stormbird.html` |
+| Heron UT-9 utility turboprop viewer | `/heron.html` |
+| Palm Bay scenery viewer | `/scenery.html` |
+| Studio walkthrough | `/scene-studio-guide.html` |
+| Studio manual | `/scene-studio-manual.html` |
 
 These are separate Vite entry pages. Their URLs are independent of the internal source folder names.
 
-The Aurelia reference cockpit accepts typed flight and map snapshots. See [Avionics data contract](docs/aircraft/AURELIA_AVIONICS.html) for units, the telemetry adapter, map coordinates and display lifecycle. The reference viewer uses an explicitly labelled demonstration source.
-
-### Flight controls
-
-| Action                       | Input                                |
-| ---------------------------- | ------------------------------------ |
-| Raise / lower nose           | **↓ / S** and **↑ / W**              |
-| Bank left / right            | **← / A** and **→ / D**              |
-| Fine keyboard control        | Hold **X** for ¼ pitch, bank, rudder and trim inputs |
-| Manual elevator trim         | **[** and **]** with flight assist off |
-| Rudder                       | **Q / E**                            |
-| Increase / decrease throttle | **Shift / Ctrl**, or the HUD slider  |
-| Speed brake (jets), wheel brakes | Hold **B** or **Space**          |
-| Cycle camera                 | **C**                                |
-| Look around                  | Hold **right mouse button** and drag |
-| Zoom in the cockpit view     | Hold **Z**                           |
-| Pause / resume               | **Esc / P**                          |
-| Restart flight               | **R**                                |
-| Toggle sound                 | **M**                                |
-
-Touch controls are available in the flight HUD. Studio uses its own editing shortcuts.
+The Aurelia reconstruction has an enlarged airframe, original-size fittings, mechanisms, and animated cockpit and cabin inspection. Its cockpit accepts typed flight and map snapshots. See [Avionics data contract](docs/aircraft/AURELIA_AVIONICS.html) for units, the telemetry adapter, map coordinates and display lifecycle. The reference viewer uses an explicitly labelled demonstration source.
 
 ### Private wind tunnel
+
+A separate private app uses the shared aircraft and flight models for experiments and inspection.
 
 ```sh
 bun run lab:dev
 ```
 
-The lab runs separately at `http://127.0.0.1:5186`. It shares flight and aircraft modules with the game, but has its own UI, workers, assets, and Vite configuration. `bun run build` builds the game and viewers; `bun run lab:build` builds the lab into `output/wind-tunnel-build/`.
-
-<img src="docs/readme/divider-find-the-code.svg" alt="" width="100%">
+The lab runs at `http://127.0.0.1:5186`. It shares flight and aircraft modules with the game, but has its own UI, workers, assets, and Vite configuration. `bun run build` builds the game and viewers; `bun run lab:build` builds the lab into `output/wind-tunnel-build/`.
 
 ## Find the code
 
@@ -102,33 +278,88 @@ docs/            Guides, design references, plans and recorded evidence
 output/          Local generated builds, reports, captures and working data
 ```
 
-| If you are changing…                    | Start here                                                                                                                       | Check next                                                                      |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Menus or game startup                   | [app/App.tsx](src/app/App.tsx)                                                                                                   | [flight/game.ts](src/flight/game.ts), `tests/flight-ui.test.ts`                 |
-| The main menu and the view behind it | [app/MainMenu.tsx](src/app/MainMenu.tsx), [flight/menu-scene.ts](src/flight/menu-scene.ts) | `tests/menu-scene.test.ts`, `tests/menu-film.test.ts`, [scripts/check-menu-flow.ts](scripts/check-menu-flow.ts), [scripts/check-menu-browser.ts](scripts/check-menu-browser.ts) |
-| Flight instruments or touch controls    | [hud/FlightHud.tsx](src/hud/FlightHud.tsx)                                                                                       | [hud/instrument-data.ts](src/hud/instrument-data.ts), `tests/hud-*.test.ts`     |
-| Flight handling                         | [flight/physics.ts](src/flight/physics.ts), [flight/aerodynamics.ts](src/flight/aerodynamics.ts)                                 | `tests/flight.test.ts`, `tests/aerodynamics.test.ts`, aircraft flight tests     |
-| Contact or ground clearance             | [flight/wheel-contact.ts](src/flight/wheel-contact.ts), [flight/airframe-contact.ts](src/flight/airframe-contact.ts)             | [world/terrain.ts](src/world/terrain.ts), gear and departure tests              |
-| Aircraft shape, mechanisms or materials | [aircraft/aircraft.ts](src/aircraft/aircraft.ts)                                                                                 | Aircraft-specific helpers in the same directory; asset and mechanism tests      |
-| Mass, fuel or systems                   | [aircraft/aircraft-design.ts](src/aircraft/aircraft-design.ts), [aircraft/aircraft-systems.ts](src/aircraft/aircraft-systems.ts) | [flight/fuel-loading.ts](src/flight/fuel-loading.ts), `tests/fuel-mass.test.ts` |
-| Terrain or scenery                      | [world/world.ts](src/world/world.ts), [world/terrain.ts](src/world/terrain.ts)                                                   | `tests/scenery.test.ts`, `tests/coastal-assets.test.ts`                         |
-| F-15C outer skin, pylons and gun clips    | [scripts/build-f15c-skin.py](scripts/build-f15c-skin.py), [aircraft/f15c/gun-spool.ts](src/aircraft/f15c/gun-spool.ts) | `tests/f15c-skin.test.ts`, `tests/f15c-gun-spool.test.ts`, `scripts/check-f15c-skin.py` |
-| Detail cockpits: gauges, live screens and HUD | [scripts/cockpit/kit.py](scripts/cockpit/kit.py) and one layout per aircraft beside it, with [light_parts.py](scripts/cockpit/light_parts.py) for the Finch and Heron, [aircraft/cockpit-specs.ts](src/aircraft/cockpit-specs.ts), [aircraft/cockpit-state.ts](src/aircraft/cockpit-state.ts), [aircraft/cockpit-avionics.ts](src/aircraft/cockpit-avionics.ts), [aircraft/light-avionics.ts](src/aircraft/light-avionics.ts) for the propeller aircraft | `tests/cockpit-interiors.test.ts`, `tests/light-avionics.test.ts`; rebuild one with `bun run cockpit:build <id>`; photograph it without opening the game with `bun run cockpit:shot <id> --view seat,panel,left,right,down,up,canopy`, with `--suit Nightflare` for another pilot ([scripts/cockpit-shot.ts](scripts/cockpit-shot.ts)) |
-| Canopies: window seals, glass that is clear from the seat and tinted outside | [aircraft/canopy.ts](src/aircraft/canopy.ts); the frames seen from the seat are in each `scripts/cockpit/` layout | `tests/canopy.test.ts` |
-| Pose, animate or dress the pilot: joints and limits, named poses, arm goals, camo, gear, the outfit panel | [docs/aircraft/PILOT_RIG.md](docs/aircraft/PILOT_RIG.md), [aircraft/pilot-skeleton.ts](src/aircraft/pilot-skeleton.ts), [aircraft/pilot-outfit.ts](src/aircraft/pilot-outfit.ts), [app/PilotPanel.tsx](src/app/PilotPanel.tsx), [scripts/refine-pilot.py](scripts/refine-pilot.py) | `bun run pilot:check`, `tests/pilot-rig.test.ts`; `bun run pilot:shot` draws any pose and outfit |
-| Fewer draws in flight: merged static parts and shadow casters | [aircraft/draw-batches.ts](src/aircraft/draw-batches.ts) | `tests/draw-batches.test.ts`. A transmissive material anywhere on screen makes three.js draw the whole scene twice; keep `transmission` at 0 |
-| Simpler aircraft and pilot meshes for distant views | [aircraft/far-model.ts](src/aircraft/far-model.ts) | `tests/far-model.test.ts`. Run `bun run far:build <aircraft>` after rebuilding a model; until then the game keeps full detail |
-| Seated pilot in every aircraft: eye fit, hands and feet on the controls, clear of the canopy, head folded away from the seat | [aircraft/pilot.ts](src/aircraft/pilot.ts), [aircraft/outside-seats.ts](src/aircraft/outside-seats.ts) (the seats seen from outside), [scripts/fit.ts](scripts/fit.ts) (`bun run fit <id|all>` reports how the pilot fits a cockpit, then tries five of the locker's other suits in the outside seat), [scripts/measure-pilot-seats.ts](scripts/measure-pilot-seats.ts) → `aircraft/pilot-seats.json`, [scripts/build-pilot.py](scripts/build-pilot.py) | `tests/pilot.test.ts`, `tests/fit-airframe.test.ts`; rebuild with `bun run pilot:build <unpacked download>`, remeasure seats after a cockpit rebuild |
-| Heron outer skin, modelled on the Grand Caravan | [scripts/build-heron-skin.py](scripts/build-heron-skin.py), [scripts/check-heron-skin.py](scripts/check-heron-skin.py) | `tests/heron-skin.test.ts`, `tests/heron.test.ts` |
-| Island trees: cheap models, one draw per kind and level | [scripts/build-tropical-trees.py](scripts/build-tropical-trees.py), [world/tree-field.ts](src/world/tree-field.ts) |
-| Palm Bay landmarks: tower, terminal, lighthouse, marina, church | [scripts/build-palm-bay-buildings.py](scripts/build-palm-bay-buildings.py), [world/palm-bay-landmarks.ts](src/world/palm-bay-landmarks.ts) | `tests/palm-bay-landmarks.test.ts` |
-| Air-to-air missiles | [aircraft/weapons/missiles.ts](src/aircraft/weapons/missiles.ts) (models), [flight/combat/loadout.ts](src/flight/combat/loadout.ts) (seeker and motor figures) | `tests/missiles.test.ts` |
-| Anvil Key, the weapons sandbox island   | [scripts/build-range-island.py](scripts/build-range-island.py), [world/range-layout.json](src/world/range-layout.json), [world/range-island.ts](src/world/range-island.ts) | `tests/range-island.test.ts`                                                    |
-| Music or spoken warnings                | [audio/flight-music.ts](src/audio/flight-music.ts), [audio/betty.ts](src/audio/betty.ts)                                         | Music and Betty tests; `public/audio/`                                          |
-| Replay storage or format                | [replay/replay-data.ts](src/replay/replay-data.ts), [replay/replay-library.ts](src/replay/replay-library.ts)                     | `tests/replay.test.ts`, `tests/studio.test.ts`                                  |
-| Scene Studio                            | [studio/ReplayStudio.tsx](src/studio/ReplayStudio.tsx), [studio/studio-model.ts](src/studio/studio-model.ts)                     | `tests/studio.test.ts`, `tests/studio-scene.test.ts`                            |
-| A standalone viewer                     | [viewers/](src/viewers/)                                                                                                         | Its root HTML entry and the shared aircraft/world module                        |
-| Wind-tunnel experiments                 | [lab/App.tsx](lab/App.tsx), [lab/validation.ts](lab/validation.ts)                                                               | `bun run lab:test`; rebuild the game when shared code changes                   |
+#### App and HUD
+
+| If you are changing… | Start here | Check next |
+| --- | --- | --- |
+| Menus or game startup | [app/App.tsx](src/app/App.tsx) | [flight/game.ts](src/flight/game.ts), `tests/flight-ui.test.ts` |
+| The main menu and the view behind it | [app/MainMenu.tsx](src/app/MainMenu.tsx), [flight/menu-scene.ts](src/flight/menu-scene.ts) | `tests/menu-scene.test.ts`, `tests/menu-film.test.ts`, [check-menu-flow.ts](scripts/check-menu-flow.ts), [check-menu-browser.ts](scripts/check-menu-browser.ts) |
+| Flight instruments or touch controls | [hud/FlightHud.tsx](src/hud/FlightHud.tsx) | [hud/instrument-data.ts](src/hud/instrument-data.ts), `tests/hud-*.test.ts` |
+
+#### Flight and combat
+
+| If you are changing… | Start here | Check next |
+| --- | --- | --- |
+| Flight handling | [flight/physics.ts](src/flight/physics.ts), [flight/aerodynamics.ts](src/flight/aerodynamics.ts) | `tests/flight.test.ts`, `tests/aerodynamics.test.ts`, aircraft flight tests |
+| Contact or ground clearance | [flight/wheel-contact.ts](src/flight/wheel-contact.ts), [flight/airframe-contact.ts](src/flight/airframe-contact.ts) | [world/terrain.ts](src/world/terrain.ts), gear and departure tests |
+| Air-to-air missiles | Models: [weapons/missiles.ts](src/aircraft/weapons/missiles.ts). Seeker and motor figures: [combat/loadout.ts](src/flight/combat/loadout.ts) | `tests/missiles.test.ts` |
+
+#### Aircraft
+
+| If you are changing… | Start here | Check next |
+| --- | --- | --- |
+| Aircraft shape, mechanisms or materials | [aircraft/aircraft.ts](src/aircraft/aircraft.ts) | Aircraft-specific helpers in the same directory; asset and mechanism tests |
+| Mass, fuel or systems | [aircraft/aircraft-design.ts](src/aircraft/aircraft-design.ts), [aircraft/aircraft-systems.ts](src/aircraft/aircraft-systems.ts) | [flight/fuel-loading.ts](src/flight/fuel-loading.ts), `tests/fuel-mass.test.ts` |
+| F-15C outer skin, pylons and gun clips | [build-f15c-skin.py](scripts/build-f15c-skin.py), [f15c/gun-spool.ts](src/aircraft/f15c/gun-spool.ts) | `tests/f15c-skin.test.ts`, `tests/f15c-gun-spool.test.ts`, `scripts/check-f15c-skin.py` |
+| Heron outer skin, modelled on the Grand Caravan | [build-heron-skin.py](scripts/build-heron-skin.py), [check-heron-skin.py](scripts/check-heron-skin.py) | `tests/heron-skin.test.ts`, `tests/heron.test.ts` |
+| Canopies: window seals, glass that is clear from the seat and tinted outside | [aircraft/canopy.ts](src/aircraft/canopy.ts). Frames seen from the seat are in each `scripts/cockpit/` layout | `tests/canopy.test.ts` |
+| Fewer draws in flight: merged static parts and shadow casters | [aircraft/draw-batches.ts](src/aircraft/draw-batches.ts) | `tests/draw-batches.test.ts` |
+| Simpler aircraft and pilot meshes for distant views | [aircraft/far-model.ts](src/aircraft/far-model.ts) | `tests/far-model.test.ts` |
+
+- A transmissive material anywhere on screen makes three.js draw the whole scene twice; keep `transmission` at 0.
+- Run `bun run far:build <aircraft>` after rebuilding a model. Until then the game keeps full detail.
+
+#### Detail cockpits
+
+Gauges, live screens and the cockpit HUD.
+
+- **Layouts:** [scripts/cockpit/kit.py](scripts/cockpit/kit.py) and one layout per aircraft beside it, with [light_parts.py](scripts/cockpit/light_parts.py) for the Finch and Heron.
+- **Specs and state:** [aircraft/cockpit-specs.ts](src/aircraft/cockpit-specs.ts) and [aircraft/cockpit-state.ts](src/aircraft/cockpit-state.ts).
+- **Screens:** [aircraft/cockpit-avionics.ts](src/aircraft/cockpit-avionics.ts), and [aircraft/light-avionics.ts](src/aircraft/light-avionics.ts) for the propeller aircraft.
+- **Tests:** `tests/cockpit-interiors.test.ts`, `tests/light-avionics.test.ts`.
+
+```sh
+# Rebuild one cockpit
+bun run cockpit:build <id>
+# Photograph it without opening the game; --suit Nightflare shows another pilot
+bun run cockpit:shot <id> --view seat,panel,left,right,down,up,canopy
+```
+
+The camera script is [scripts/cockpit-shot.ts](scripts/cockpit-shot.ts).
+
+#### Pilot
+
+**Pose, animate or dress the pilot:** joints and limits, named poses, arm goals, camo, gear and the outfit panel.
+
+- **Start here:** [docs/aircraft/PILOT_RIG.md](docs/aircraft/PILOT_RIG.md), [aircraft/pilot-skeleton.ts](src/aircraft/pilot-skeleton.ts), [aircraft/pilot-outfit.ts](src/aircraft/pilot-outfit.ts), [app/PilotPanel.tsx](src/app/PilotPanel.tsx), [scripts/refine-pilot.py](scripts/refine-pilot.py).
+- **Check next:** `bun run pilot:check` and `tests/pilot-rig.test.ts`. `bun run pilot:shot` draws any pose and outfit.
+
+**Seat the pilot in every aircraft:** eye fit, hands and feet on the controls, clear of the canopy, head folded away from the seat.
+
+- **Start here:** [aircraft/pilot.ts](src/aircraft/pilot.ts), and [aircraft/outside-seats.ts](src/aircraft/outside-seats.ts) for the seats seen from outside.
+- **Fit report:** [scripts/fit.ts](scripts/fit.ts). `bun run fit <id|all>` reports how the pilot fits a cockpit, then tries five of the locker's other suits in the outside seat.
+- **Seat measurements:** [scripts/measure-pilot-seats.ts](scripts/measure-pilot-seats.ts) writes `aircraft/pilot-seats.json`. Remeasure seats after a cockpit rebuild.
+- **Pilot model:** [scripts/build-pilot.py](scripts/build-pilot.py). Rebuild with `bun run pilot:build <unpacked download>`.
+- **Check next:** `tests/pilot.test.ts`, `tests/fit-airframe.test.ts`.
+
+#### World
+
+| If you are changing… | Start here | Check next |
+| --- | --- | --- |
+| Terrain or scenery | [world/world.ts](src/world/world.ts), [world/terrain.ts](src/world/terrain.ts) | `tests/scenery.test.ts`, `tests/coastal-assets.test.ts` |
+| Island trees: cheap models, one draw per kind and level | [build-tropical-trees.py](scripts/build-tropical-trees.py), [world/tree-field.ts](src/world/tree-field.ts) | |
+| Palm Bay landmarks: tower, terminal, lighthouse, marina, church | [build-palm-bay-buildings.py](scripts/build-palm-bay-buildings.py), [world/palm-bay-landmarks.ts](src/world/palm-bay-landmarks.ts) | `tests/palm-bay-landmarks.test.ts` |
+| Anvil Key, the weapons sandbox island | [build-range-island.py](scripts/build-range-island.py), [world/range-layout.json](src/world/range-layout.json), [world/range-island.ts](src/world/range-island.ts) | `tests/range-island.test.ts` |
+
+#### Sound, replay, Studio, viewers and lab
+
+| If you are changing… | Start here | Check next |
+| --- | --- | --- |
+| Music or spoken warnings | [audio/flight-music.ts](src/audio/flight-music.ts), [audio/betty.ts](src/audio/betty.ts) | Music and Betty tests; `public/audio/` |
+| Replay storage or format | [replay/replay-data.ts](src/replay/replay-data.ts), [replay/replay-library.ts](src/replay/replay-library.ts) | `tests/replay.test.ts`, `tests/studio.test.ts` |
+| Scene Studio | [studio/ReplayStudio.tsx](src/studio/ReplayStudio.tsx), [studio/studio-model.ts](src/studio/studio-model.ts) | `tests/studio.test.ts`, `tests/studio-scene.test.ts` |
+| A standalone viewer | [viewers/](src/viewers/) | Its root HTML entry and the shared aircraft/world module |
+| Wind-tunnel experiments | [lab/App.tsx](lab/App.tsx), [lab/validation.ts](lab/validation.ts) | `bun run lab:test`; rebuild the game when shared code changes |
 
 ### Ownership and execution
 
@@ -146,10 +377,14 @@ Each aircraft has its own folder under `src/aircraft/`. Start there when changin
 | --- | --- |
 | [Finch](src/aircraft/finch/) | Design and mass budget, systems, landing gear, control surfaces, propeller, and the original Finch reference design |
 | [Peregrine](src/aircraft/peregrine/) | Design and mass budget, systems, landing gear, and jet effects layout |
-| [Aurelia](src/aircraft/aurelia/) | Design and mass budget, systems, landing gear, motion, and effects; the flown Phenom 300E-based airframe's tires, hinges and screens in `flight-model.ts` and `flight-displays.ts`; the in-flight cockpit's Citation CJ4-specification avionics in `pro-line.ts` and `pro-line-displays.ts` |
-| [F-14A Tomcat](src/aircraft/tomcat/) | Tandem cockpit, variable wing sweep, undercarriage, engine effects and island flight profile. The [flight asset](public/assets/tomcat-205.glb) includes the instrument pivots and gear rig. To rebuild the flight asset from the local authoring file `assets/f14a/Tomcat-205.glb`, run `node scripts/build-tomcat.mjs`. The separate wind tunnel covers fixed planforms. |
+| [Aurelia](src/aircraft/aurelia/) | Design and mass budget, systems, landing gear, motion, and effects |
+| [F-14A Tomcat](src/aircraft/tomcat/) | Tandem cockpit, variable wing sweep, undercarriage, engine effects and island flight profile |
 | [Stormbird](src/aircraft/stormbird/) | Design and mass budget, systems, landing gear, configuration, measured geometry, contacts, kinematics, and mechanisms |
-| [Tern 27](src/aircraft/tern/) | Animated model bindings, wheel motion, contacts, instrument readout and timed effects. The jet uses Peregrine-based handling. The sandbox uses the four wing mounts, while free flight retains the staged L and V animations. |
+| [Tern 27](src/aircraft/tern/) | Animated model bindings, wheel motion, contacts, instrument readout and timed effects |
+
+- **Aurelia:** the flown Phenom 300E-based airframe's tires, hinges and screens are in `flight-model.ts` and `flight-displays.ts`. The in-flight cockpit's Citation CJ4-specification avionics are in `pro-line.ts` and `pro-line-displays.ts`.
+- **F-14A Tomcat:** the [flight asset](public/assets/tomcat-205.glb) includes the instrument pivots and gear rig. To rebuild it from the local authoring file `assets/f14a/Tomcat-205.glb`, run `node scripts/build-tomcat.mjs`. The separate wind tunnel covers fixed planforms.
+- **Tern 27:** the jet uses Peregrine-based handling. The sandbox uses the four wing mounts, while free flight retains the staged L and V animations.
 
 The [HX-48 Petrel](assets/petrel48/README.md) is kept as an editable Blender model only. The game doesn't load it.
 
@@ -168,8 +403,6 @@ Offline report fingerprints include the per-aircraft definition files through `s
 - `studio-model.ts`, `studio-scene.ts`, and `studio-assets.ts` retain the project, scene, and backup contracts; `replay-preview.ts` owns the Three.js preview.
 
 For an editor change, run `bun test ./tests/studio-editing.test.ts ./tests/studio.test.ts ./tests/studio-scene.test.ts ./tests/replay.test.ts`. See the [Studio split and offline verification](docs/studio/SCENE_STUDIO_REFACTOR.html) for scope and compatibility evidence.
-
-<img src="docs/readme/divider-development-checks.svg" alt="" width="100%">
 
 ## Development checks
 
@@ -209,6 +442,11 @@ The development game exposes `window.pocketFlight.getState()` for diagnostics. T
 
 The game build packages linked F-15C research downloads and checks all emitted HTML links. References to private lab, source, authoring, or local output files are labelled “local only” in the built documentation. `bun run repo:check` checks source documentation; `bun run repo:check --built` checks an existing `dist/`.
 
+<details>
+<summary><b>Performance benchmarks</b>: capped and uncapped comparisons</summary>
+
+<br>
+
 For full-game performance comparisons, start `bun run dev --host 127.0.0.1 --port 5280` in one terminal. Run `bun run engine:benchmark` for the 12-trial collision comparison, or `bun run engine:render-benchmark` for 36 rendering trials. Both keep the aircraft, physics and HUD running, save raw evidence and screenshots under `output/`, and reject hidden/invalid frames, missing HUD/aircraft, browser errors or source changes. Close other performance-heavy work before timing. Generate the HTML summary with `bun scripts/report-engine-benchmark.ts` after the collision comparison.
 
 For uncapped measurements, use the dedicated server to prevent live reload from resetting a run:
@@ -228,7 +466,7 @@ bun scripts/report-uncapped-benchmark.ts my-run
 
 The uncapped path creates its own browser configuration and timestamped output tree under `output/full-game-uncapped/`. It checks idle-page, animated DOM and WebGL controls before and after the game; active controls must exceed 90 FPS with hardware acceleration. It also rejects a result when WebGL control headroom is less than 1.5 times the fastest game trial. The shared browser settings and earlier capped evidence are preserved. These measurements describe uncapped local development throughput.
 
-<img src="docs/readme/divider-saved-projects.svg" alt="" width="100%">
+</details>
 
 ## Saved projects
 
@@ -280,8 +518,6 @@ bun run jet:check assets/kestrel31/flight/game/motion.glb public/assets/kestrel3
 
 Open `assets/kestrel31/workflow.html` and use **Save copy** to keep decisions and evidence with the project. The starter creates local authoring folders only. The [measurement guide](.agents/skills/pocket-flight-jet/references/measurements.md) includes the target JSON, Blender skill commands and review procedure. The audit needs Python 3, Blender and the installed `blender-core` runner. It checks world bounds, texel density, stretch and triangle overlap on one unique UV atlas at a time. The GLB comparison checks tags, local animation and tagged world origins. Inspect texture content, clearances, rotations and gameplay separately.
 
-<img src="docs/readme/divider-further-reading.svg" alt="" width="100%">
-
 ## Further reading
 
 - [Repository navigation and relocation map](docs/REPOSITORY_NAVIGATION.html) — folder ownership, old-to-new paths, and validation of the navigation pass.
@@ -293,6 +529,6 @@ Open `assets/kestrel31/workflow.html` and use **Save copy** to keep decisions an
 
 Recorded reports describe their own verification date and scope. Use the current source and tests to establish today's behavior.
 
-<img src="docs/readme/footer.svg" alt="Arrival at Palm Bay. Thanks for flying." width="100%">
+<img src="docs/readme/footer.svg" alt="Thanks for flying." width="100%">
 
-<p align="center"><sub><sub>Pilot (<code>public/assets/pilot/fighter-pilot.glb</code>) based on <a href="https://sketchfab.com/3d-models/fighter-pilot-character-9c53b42d13994cefa8916729021b3104">“Fighter Pilot Character”</a> by <a href="https://sketchfab.com/softnote">SoftNote</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; reduced, re-textured into one atlas and rigged for Pocket Flight. See <a href="public/assets/pilot/CREDITS.txt">CREDITS.txt</a>; Settings shows the same credit. Keep the original download outside the repository.</sub></sub></p>
+<p align="center"><sub>Pilot (<code>public/assets/pilot/fighter-pilot.glb</code>) based on <a href="https://sketchfab.com/3d-models/fighter-pilot-character-9c53b42d13994cefa8916729021b3104">“Fighter Pilot Character”</a> by <a href="https://sketchfab.com/softnote">SoftNote</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; reduced, re-textured into one atlas and rigged for Pocket Flight. See <a href="public/assets/pilot/CREDITS.txt">CREDITS.txt</a>; Settings shows the same credit. Keep the original download outside the repository.</sub></p>
